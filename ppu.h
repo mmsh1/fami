@@ -3,17 +3,13 @@
 
 #include <stdint.h>
 
-enum {
-	VRAM_SIZE = 2048,
-};
-
+enum { VRAM_SIZE = 2048 };
 enum {
 	OAM_SIZE_BYTES = 256,
 	OAM2_SIZE_BYTES = 32,
 	OAM_SIZE_SPRITES = OAM_SIZE_BYTES / 4,
 	OAM2_SIZE_SPRITES = OAM2_SIZE_BYTES / 4
 };
-
 enum {
 	SCREEN_WIDTH = 256,
 	SCREEN_HEIGHT = 240
@@ -98,10 +94,7 @@ typedef struct {
 	} next_tile;
 
 	loopy_reg vram_reg;
-
 	struct bus *bus;
-
-	uint64_t total_cycles; /* TODO: remove! */
 } ppu;
 
 int ppu_get_frame_ready_flag(ppu *);

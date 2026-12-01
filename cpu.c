@@ -15,9 +15,7 @@ enum {
 	MASK_NEGATIVE = 0x80            /* 1000 0000 -> (1 << 7) */
 };
 
-enum {
-	STACK_OFFSET = 0x0100,
-};
+enum { STACK_OFFSET = 0x0100 };
 
 enum {
 	VECTOR_RESET = 0xFFFC,
@@ -75,12 +73,15 @@ static inline int is_acc_mode(cpu *);
 static inline int is_indexed_absolute(cpu *);
 static inline int has_memory_operand(cpu *);
 
+static inline int is_page_boundary_crossed(uint16_t, uint16_t);
 static int is_page_crossed(cpu *);
 
+/* do we need disasm functions now? */
 static disassemble_arg disassemble_get_arg(cpu *, addr_mode);
 static void disassemble_compose_asm_str(cpu *, uint8_t, char[]);
 static void disassemble(cpu *);
 
+static void branch(cpu *, int);
 static void dummy_get8(cpu *, uint16_t);
 static void write8_addr(cpu *, uint16_t, uint8_t);
 static void write8(cpu *, uint8_t);
@@ -97,9 +98,15 @@ static uint16_t read16(cpu *);
 static inline uint8_t overflowed_sum(uint8_t, uint8_t, uint8_t);
 static inline uint8_t overflowed_sub(uint8_t, uint8_t, uint8_t);
 
-static void poll_interrupts(cpu *);
+static int executes_on_fetch_cycle(cpu *);
+static void finish_instruction(cpu *);
 static void handle_irq(cpu *);
 static void handle_nmi(cpu *);
+static int handle_pending_instructions(cpu *);
+static int handle_stall(cpu *);
+static int poll_interrupts(cpu *);
+static void start_next_instruction(cpu *);
+static void update_brk_vector(cpu *);
 
 static void ADDR_ABS(cpu *); /* absolute */
 static void ADDR_ACC(cpu *); /* accumulator */
@@ -540,6 +547,12 @@ is_indexed_absolute(cpu *cpu)
 	return mode == ADDR_IAX || mode == ADDR_IAY;
 }
 
+static inline int
+is_page_boundary_crossed(uint16_t base, uint16_t address)
+{
+	return (base & 0xFF00) != (address & 0xFF00);
+}
+
 static int
 is_page_crossed(cpu *cpu)
 {
@@ -556,6 +569,26 @@ is_page_crossed(cpu *cpu)
 	}
 
 	return (address & 0xFF00) != (base & 0xFF00);
+}
+
+static void
+branch(cpu *cpu, int cond)
+{
+	uint16_t prev_pc = cpu->PC;
+
+	if (!cond) {
+		return;
+	}
+
+	dummy_get8(cpu, prev_pc);
+	cpu->stall++;
+
+	if (is_page_boundary_crossed(prev_pc, cpu->addr)) {
+		dummy_get8(cpu, (prev_pc & 0xFF00) | (cpu->addr & 0x00FF));
+		cpu->stall++;
+	}
+
+	cpu->PC = cpu->addr;
 }
 
 static void
@@ -675,28 +708,37 @@ overflowed_sub(uint8_t a, uint8_t b, uint8_t c)
 	return ((a ^ b) & 0x80) != 0 && ((a ^ c) & 0x80) != 0;
 }
 
-static void
-poll_interrupts(cpu *cpu)
+static int
+executes_on_fetch_cycle(cpu *cpu)
 {
-	if (cpu->nmi) {
-		handle_nmi(cpu);
-		cpu->nmi = 0;
-		return;
-	}
+	int is_zero_opcode = cpu->opcode == 0x00;
+	int is_rel_addr_mode = get_addr_mode(cpu) == ADDR_REL;
+	int is_opcode_zero_cycles = optable[cpu->opcode].cycles == 0;
+	return is_zero_opcode || is_rel_addr_mode || is_opcode_zero_cycles;
+}
 
-	if (cpu->irq && !get_i(cpu)) {
-		handle_irq(cpu);
-		/* TODO: cpu->irq = 0;*/
-		return;
+static void
+finish_instruction(cpu *cpu)
+{
+	uint8_t nmi = cpu->nmi;
+
+	optable[cpu->opcode].mode(cpu);
+	optable[cpu->opcode].func(cpu);
+
+	cpu->nmi_pending |= nmi;
+	cpu->execute_pending = 0;
+
+	if (cpu->stall == 0) {
+		cpu->stall = 1;
 	}
 }
 
 static void
 handle_irq(cpu *cpu)
 {
-	set_i(cpu);
 	push16(cpu, cpu->PC);
 	push8(cpu, cpu->P | MASK_UNUSED);
+	set_i(cpu);
 	cpu->stall += 7;
 	cpu->PC = get16_addr(cpu, VECTOR_IRQ);
 }
@@ -706,8 +748,83 @@ handle_nmi(cpu *cpu)
 {
 	push16(cpu, cpu->PC);
 	push8(cpu, cpu->P | MASK_UNUSED);
+	set_i(cpu);
 	cpu->stall += 7;
 	cpu->PC = get16_addr(cpu, VECTOR_NMI);
+}
+
+static int
+handle_pending_instructions(cpu *cpu)
+{
+	if (!cpu->execute_pending) {
+		return 0;
+	}
+	if (cpu->stall == 0) {
+		finish_instruction(cpu);
+	}
+	return 1;
+}
+
+static int
+handle_stall(cpu *cpu)
+{
+	if (cpu->stall == 0) {
+		return 0;
+	}
+	if (cpu->stall == 1) {
+		cpu->nmi_pending |= cpu->nmi;
+	}
+	return 1;
+}
+
+static int
+poll_interrupts(cpu *cpu)
+{
+	if (cpu->nmi_pending) {
+		handle_nmi(cpu);
+		cpu->nmi_pending = 0;
+		cpu->nmi = 0;
+		return 1;
+	}
+
+	if (cpu->irq && !get_i(cpu)) {
+		handle_irq(cpu);
+		return 1;
+	}
+
+	return 0;
+}
+
+static void
+start_next_instruction(cpu *cpu)
+{
+	/* disassemble(cpu); */
+	cpu->opcode = read8(cpu);
+
+	if (executes_on_fetch_cycle(cpu)) {
+		cpu->stall += optable[cpu->opcode].cycles;
+		optable[cpu->opcode].mode(cpu);
+		optable[cpu->opcode].func(cpu);
+		return;
+	}
+
+	cpu->execute_pending = 1;
+	cpu->stall += optable[cpu->opcode].cycles - 1;
+}
+
+static void
+update_brk_vector(cpu *cpu)
+{
+	if (!cpu->brk_active || cpu->stall != 3) {
+		return;
+	}
+
+	if (cpu->nmi) {
+		cpu->PC = get16_addr(cpu, VECTOR_NMI);
+		cpu->nmi = 0;
+	} else {
+		cpu->PC = get16_addr(cpu, VECTOR_IRQ);
+	}
 }
 
 static void ADDR_ABS(cpu *cpu) { cpu->addr = read16(cpu); }
@@ -804,29 +921,14 @@ OP_ASL(cpu *cpu)
 	}
 }
 
-static void
-OP_BCC(cpu *cpu)
-{
-	if (!get_c(cpu)) {
-		cpu->PC = cpu->addr;
-	}
-}
-
-static void
-OP_BCS(cpu *cpu)
-{
-	if (get_c(cpu)) {
-		cpu->PC = cpu->addr;
-	}
-}
-
-static void
-OP_BEQ(cpu *cpu)
-{
-	if (get_z(cpu)) {
-		cpu->PC = cpu->addr;
-	}
-}
+static void OP_BCC(cpu *cpu) { branch(cpu, !get_c(cpu)); }
+static void OP_BCS(cpu *cpu) { branch(cpu, get_c(cpu)); }
+static void OP_BEQ(cpu *cpu) { branch(cpu, get_z(cpu)); }
+static void OP_BMI(cpu *cpu) { branch(cpu, get_n(cpu)); }
+static void OP_BNE(cpu *cpu) { branch(cpu, !get_z(cpu)); }
+static void OP_BPL(cpu *cpu) { branch(cpu, !get_n(cpu)); }
+static void OP_BVC(cpu *cpu) { branch(cpu, !get_v(cpu)); }
+static void OP_BVS(cpu *cpu) { branch(cpu, get_v(cpu)); }
 
 static void
 OP_BIT(cpu *cpu)
@@ -838,52 +940,12 @@ OP_BIT(cpu *cpu)
 }
 
 static void
-OP_BMI(cpu *cpu)
-{
-	if (get_n(cpu)) {
-		cpu->PC = cpu->addr;
-	}
-}
-
-static void
-OP_BNE(cpu *cpu)
-{
-	if (!get_z(cpu)) {
-		cpu->PC = cpu->addr;
-	}
-}
-
-static void
-OP_BPL(cpu *cpu)
-{
-	if (!get_n(cpu)) {
-		cpu->PC = cpu->addr;
-	}
-}
-
-static void
 OP_BRK(cpu *cpu)
 {
 	push16(cpu, cpu->PC + 1);
-	set_i(cpu);
 	push8(cpu, cpu->P | MASK_BREAK | MASK_UNUSED);
-	cpu->PC = get16_addr(cpu, VECTOR_IRQ);
-}
-
-static void
-OP_BVC(cpu *cpu)
-{
-	if (!get_v(cpu)) {
-		cpu->PC = cpu->addr;
-	}
-}
-
-static void
-OP_BVS(cpu *cpu)
-{
-	if (get_v(cpu)) {
-		cpu->PC = cpu->addr;
-	}
+	set_i(cpu);
+	cpu->brk_active = 1;
 }
 
 static void OP_CLC(cpu *cpu) { unset_c(cpu); }
@@ -1359,6 +1421,12 @@ cpu_set_irq(cpu *cpu, uint8_t asserted)
 }
 
 void
+cpu_add_stall_cycles(cpu *cpu, uint64_t cycles)
+{
+	cpu->stall += cycles;
+}
+
+void
 cpu_set_stall_cycles(cpu *cpu, uint64_t cycles)
 {
 	cpu->stall = cycles;
@@ -1370,17 +1438,22 @@ cpu_tick(cpu *cpu)
 	cpu->total++;
 	cpu->stall--;
 
-	if (cpu->stall > 0) {
+	if (handle_pending_instructions(cpu)) {
+		return;
+	}
+	update_brk_vector(cpu);
+
+	if (handle_stall(cpu)) {
 		return;
 	}
 
-	poll_interrupts(cpu);
+	if (cpu->brk_active) {
+		cpu->brk_active = 0;
+	} else if (poll_interrupts(cpu)) {
+		return;
+	}
 
-	/* disassemble(cpu); */
-	cpu->opcode = read8(cpu);
-	cpu->stall += optable[cpu->opcode].cycles;
-	optable[cpu->opcode].mode(cpu);
-	optable[cpu->opcode].func(cpu);
+	start_next_instruction(cpu);
 }
 
 void

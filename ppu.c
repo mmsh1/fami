@@ -398,10 +398,6 @@ vblank_start(ppu *ppu)
 {
 	set_status_vblank_enabled(&ppu->ppu_status);
 	ppu->frame_ready_flag = 1;
-
-	if (is_nmi_enabled(ppu->ppu_ctrl)) {
-		bus_cpu_trigger_nmi(ppu->bus);
-	}
 }
 
 static void
@@ -762,7 +758,7 @@ ppu_reset(ppu *ppu, struct bus *bus)
 static void
 disasm(ppu *ppu)
 {
-	fprintf(stderr, "total: %zu. x: %d. y: %d. ", ppu->total_cycles, ppu->cycle, ppu->scanline);
+	fprintf(stderr, "x: %d. y: %d. ", ppu->cycle, ppu->scanline);
 	fprintf(stderr, "ctrl: %02x. mask: %02x, status: %02x, v: %04x, t: %04x, fx: %d\n",
 		ppu->ppu_ctrl,
 		ppu->ppu_mask,
@@ -776,10 +772,7 @@ disasm(ppu *ppu)
 static void
 update_counters(ppu *ppu)
 {
-	ppu->total_cycles++; /* TODO: debug only */
 	ppu->cycle++;
-
-	/* TODO: check odd frame? */
 
 	if (ppu->cycle == 341) {
 		ppu->cycle = 0;
@@ -859,16 +852,23 @@ background_pipeline(ppu *ppu, int visible_pixel, int prerender_pixel)
 }
 
 static int
-should_trigger_nmi(uint8_t old_ctrl, uint8_t new_ctrl, uint8_t status)
+should_trigger_nmi_on_enable_write(ppu *ppu, uint8_t new_ctrl)
 {
 	/* NOTE: NMI interrupt should trigger on a 0 -> 1 transition when
 	 * vblank is active.
 	 * See: https://www.nesdev.org/wiki/NMI
 	*/
-	int nmi_was_off = !is_nmi_enabled(old_ctrl);
+	int nmi_was_off = !is_nmi_enabled(ppu->ppu_ctrl);
 	int nmi_is_on = is_nmi_enabled(new_ctrl);
-	
-	return nmi_was_off && nmi_is_on && is_vblank_enabled(status);
+	return nmi_was_off && nmi_is_on && is_vblank_enabled(ppu->ppu_status);
+}
+
+static int
+should_trigger_nmi_on_vblank_tick(ppu *ppu)
+{
+	int is_first_vblank_scanline = ppu->scanline == 241;
+	int is_nmi_trigger_cycle = ppu->cycle == 2;
+	return is_first_vblank_scanline && is_nmi_trigger_cycle && is_nmi_enabled(ppu->ppu_ctrl);
 }
 
 void
@@ -912,6 +912,10 @@ ppu_tick(ppu *ppu)
 	if (enter_vblank) {
 		vblank_start(ppu);
 	}
+
+	if (should_trigger_nmi_on_vblank_tick(ppu)) {
+		bus_cpu_trigger_nmi(ppu->bus);
+	}
 	
 	if (exit_vblank) {
 		vblank_end(ppu);
@@ -939,9 +943,9 @@ ppu_read(ppu *ppu, uint16_t addr)
 		return ppu->oam.bytes[ppu->oam_addr];
 	case PPUDATA:
 		return ppudata_read(ppu);
+	default:
+		return ppu->io_bus;
 	}
-
-	return ppu->io_bus;
 }
 
 void
@@ -953,7 +957,7 @@ ppu_write(ppu *ppu, uint16_t addr, uint8_t val)
 
 	switch (addr) {
 	case PPUCTRL:
-		if (should_trigger_nmi(ppu->ppu_ctrl, val, ppu->ppu_status)) {
+		if (should_trigger_nmi_on_enable_write(ppu, val)) {
 			bus_cpu_trigger_nmi(ppu->bus);
 		}
 
