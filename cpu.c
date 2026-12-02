@@ -110,6 +110,7 @@ static void update_brk_vector(cpu *);
 
 static void ADDR_ABS(cpu *); /* absolute */
 static void ADDR_ACC(cpu *); /* accumulator */
+static void ADDR_JSR(cpu *); /* special case for OP_JSR */
 static void ADDR_IAX(cpu *); /* indexed absolute x */
 static void ADDR_IAY(cpu *); /* indexed absolute y */
 static void ADDR_IMM(cpu *); /* immediate */
@@ -239,7 +240,7 @@ optable[0xFF + 1] = {
 	{ .idx = 0x1E, .name = "ASL", .func = OP_ASL, .cycles = 7, .mode = ADDR_IAX },
 	{ .idx = 0x1F, .name = "SLO", .func = OP_SLO, .cycles = 7, .mode = ADDR_IAX },
 
-	{ .idx = 0x20, .name = "JSR", .func = OP_JSR, .cycles = 6, .mode = ADDR_ABS },
+	{ .idx = 0x20, .name = "JSR", .func = OP_JSR, .cycles = 6, .mode = ADDR_JSR },
 	{ .idx = 0x21, .name = "AND", .func = OP_AND, .cycles = 6, .mode = ADDR_INX },
 	{ .idx = 0x22, .name = "ILL", .func = OP_ILL, .cycles = 0, .mode = ADDR_ILL },
 	{ .idx = 0x23, .name = "RLA", .func = OP_RLA, .cycles = 8, .mode = ADDR_INX },
@@ -839,6 +840,13 @@ static void ADDR_ZPG(cpu *cpu) { cpu->addr = read8(cpu); }
 static void ADDR_ILL(cpu *cpu) { (void)cpu; }
 
 static void
+ADDR_JSR(cpu *cpu)
+{
+	cpu->addr = read8(cpu);
+	dummy_get8(cpu, STACK_OFFSET + cpu->SP);
+}
+
+static void
 ADDR_IND(cpu *cpu)
 {
 	/* NOTE: here we implement 6502's indirect addressing bug.
@@ -1044,9 +1052,11 @@ OP_JMP(cpu *cpu)
 static void
 OP_JSR(cpu *cpu)
 {
-	push16(cpu, cpu->PC - 1);
-	cpu->PC = cpu->addr;
-	cpu->open_bus = (uint8_t)(cpu->addr >> 8);
+	uint8_t addr_hi;
+
+	push16(cpu, cpu->PC);
+	addr_hi = read8(cpu);
+	cpu->PC = cpu->addr | ((uint16_t)addr_hi << 8);
 }
 
 static void
@@ -1468,7 +1478,7 @@ disassemble_get_arg(cpu *cpu, addr_mode amode)
 	disassemble_arg arg = {0};
 	uint16_t curr_pc = cpu->PC + 1;
 
-	if (amode == ADDR_ABS) {
+	if (amode == ADDR_ABS || amode == ADDR_JSR) {
 		arg.whole = get16_addr(cpu, curr_pc);
 	} else if (amode == ADDR_ACC) {
 		arg.whole = 0xA;
