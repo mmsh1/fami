@@ -72,9 +72,31 @@ typedef struct {
 } apu_noise;
 
 typedef struct {
+	uint8_t irq_enabled;
+	uint8_t irq;
+	uint8_t loop;
+
+	uint16_t period;
+	uint16_t timer;
+
+	uint16_t sample_address;
+	uint16_t current_address;
+	uint16_t sample_length;
+	uint16_t bytes_remaining;
+
+	uint8_t sample_buffer;
+	uint8_t sample_buffer_empty;
+	uint8_t shift_register;
+	uint8_t bits_remaining;
+	uint8_t silence;
+	uint8_t output;
+} apu_dmc;
+
+typedef struct {
 	apu_pulse pulse[2];
 	apu_triangle triangle;
 	apu_noise noise;
+	apu_dmc dmc;
 
 	uint64_t cycle;
 

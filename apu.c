@@ -1,5 +1,6 @@
 #include "apu.h"
 #include "bus.h"
+#include <stdint.h>
 
 enum {
 	CPU_FREQ = 1789773
@@ -19,6 +20,12 @@ noise_period_table[16] = {
 	202, 254, 380, 508, 762, 1016, 2034, 4068
 };
 
+static const uint16_t
+dmc_period_table[16] = {
+	428, 380, 340, 320, 286, 254, 226, 214,
+	190, 160, 142, 128, 106, 84, 72, 54
+};
+
 static const uint8_t
 pulse_duty_table[4][8] = {
 	{ 0, 1, 0, 0, 0, 0, 0, 0 },
@@ -32,6 +39,9 @@ static void apu_sample_tick(apu *);
 static void apu_update_irq(apu *);
 static void apu_write_frame_counter(apu *, uint8_t);
 static void apu_write_status(apu *, uint8_t);
+static void dmc_restart(apu_dmc *);
+static void dmc_set_enabled(apu_dmc *, uint8_t);
+static void dmc_tick(apu *);
 static void envelope_clock(apu_envelope *, apu_length_counter *);
 static uint8_t envelope_output(const apu_envelope *);
 static void envelope_write(apu_envelope *, apu_length_counter *, uint8_t);
@@ -97,7 +107,7 @@ apu_sample_tick(apu *apu)
 static void
 apu_update_irq(apu *apu)
 {
-	bus_cpu_set_irq(apu->bus, apu->frame_irq && !apu->frame_irq_inhibit);
+	bus_cpu_set_irq(apu->bus, apu->frame_irq || apu->dmc.irq);
 }
 
 static void
@@ -125,6 +135,81 @@ apu_write_status(apu *apu, uint8_t val)
 	}
 	length_set_enabled(&apu->triangle.length, (val & 0x04) != 0);
 	length_set_enabled(&apu->noise.length, (val & 0x08) != 0);
+
+	apu->dmc.irq = 0;
+	dmc_set_enabled(&apu->dmc, (val & 0x10) != 0);
+	apu_update_irq(apu);
+}
+
+static void
+dmc_restart(apu_dmc *dmc)
+{
+	dmc->current_address = dmc->sample_address;
+	dmc->bytes_remaining = dmc->sample_length;
+}
+
+static void
+dmc_set_enabled(apu_dmc *dmc, uint8_t enabled)
+{
+	if (!enabled) {
+		dmc->bytes_remaining = 0;
+	} else if (dmc->bytes_remaining == 0) {
+		dmc_restart(dmc);
+	}
+}
+
+static void
+dmc_tick(apu *apu)
+{
+	apu_dmc *dmc = &apu->dmc;
+
+	if (dmc->timer > 0) {
+		dmc->timer--;
+	} else {
+		dmc->timer = (uint16_t)(dmc->period - 1);
+
+		if (!dmc->silence) {
+			if ((dmc->shift_register & 1) && dmc->output <= 125) {
+				dmc->output += 2;
+			} else if (!(dmc->shift_register & 1) && dmc->output >= 2) {
+				dmc->output -= 2;
+			}
+		}
+
+		dmc->shift_register >>= 1;
+		dmc->bits_remaining--;
+
+		if (dmc->bits_remaining == 0) {
+			dmc->bits_remaining = 8;
+			dmc->silence = dmc->sample_buffer_empty;
+
+			if (!dmc->sample_buffer_empty) {
+				dmc->shift_register = dmc->sample_buffer;
+				dmc->sample_buffer_empty = 1;
+			}
+		}
+	}
+
+	if (!dmc->sample_buffer_empty || dmc->bytes_remaining == 0) {
+		return;
+	}
+
+	dmc->sample_buffer = bus_read(apu->bus, dmc->current_address);
+	apu->bus->cpu->open_bus = dmc->sample_buffer;
+	dmc->sample_buffer_empty = 0;
+	bus_cpu_add_stall_cycles(apu->bus, 4);
+
+	dmc->current_address = dmc->current_address == 0xFFFF
+		? 0x8000 : (uint16_t)(dmc->current_address + 1);
+	dmc->bytes_remaining--;
+
+	if (dmc->bytes_remaining == 0) {
+		if (dmc->loop) {
+			dmc_restart(dmc);
+		} else if (dmc->irq_enabled) {
+			dmc->irq = 1;
+		}
+	}
 }
 
 static void
@@ -471,6 +556,14 @@ apu_reset(apu *apu, struct bus *bus)
 
 	apu->noise.period = noise_period_table[0];
 	apu->noise.lfsr = 1;
+
+	apu->dmc.period = dmc_period_table[0];
+	apu->dmc.sample_address = 0xC000;
+	apu->dmc.sample_length = 1;
+	apu->dmc.sample_buffer_empty = 1;
+	apu->dmc.bits_remaining = 8;
+	apu->dmc.silence = 1;
+
 	apu->frame_cycle = 10;
 
 	apu_update_irq(apu);
@@ -493,6 +586,7 @@ apu_tick(apu *apu)
 
 	triangle_tick(&apu->triangle);
 	noise_tick(&apu->noise);
+	dmc_tick(apu);
 
 	if ((apu->cycle & 1) == 0) {
 		pulse_tick(&apu->pulse[0]);
@@ -519,7 +613,9 @@ apu_read(apu *apu, uint16_t addr)
 	if (apu->pulse[1].length.value > 0) { status |= 0x02; }
 	if (apu->triangle.length.value > 0) { status |= 0x04; }
 	if (apu->noise.length.value > 0) { status |= 0x08; }
+	if (apu->dmc.bytes_remaining > 0) { status |= 0x10; }
 	if (apu->frame_irq) { status |= 0x40; }
+	if (apu->dmc.irq) { status |= 0x80; }
 	
 	apu->frame_irq_clear_pending = 1;
 	return status;
@@ -563,6 +659,24 @@ apu_write(apu *apu, uint16_t addr, uint8_t val)
 	case 0x400F:
 		apu->noise.envelope.start = 1;
 		length_load(&apu->noise.length, val);
+		break;
+	case 0x4010:
+		apu->dmc.irq_enabled = (val & 0x80) != 0;
+		apu->dmc.loop = (val & 0x40) != 0;
+		apu->dmc.period = dmc_period_table[val & 0x0F];
+		if (!apu->dmc.irq_enabled) {
+			apu->dmc.irq = 0;
+		}
+		apu_update_irq(apu);
+		break;
+	case 0x4011:
+		apu->dmc.output = val & 0x7F;
+		break;
+	case 0x4012:
+		apu->dmc.sample_address = (uint16_t)(0xC000 + (uint16_t)val * 64);
+		break;
+	case 0x4013:
+		apu->dmc.sample_length = (uint16_t)((uint16_t)val * 16 + 1);
 		break;
 	case 0x4015:
 		apu_write_status(apu, val);

@@ -21,6 +21,7 @@ void bus_cartridge_write(bus *b, uint16_t addr, uint8_t val) { cartridge_write(b
 uint64_t bus_cpu_get_total_cycles(bus *b)              { return cpu_get_total_cycles(b->cpu); }
 void bus_cpu_reset(bus *b)                             { cpu_reset(b->cpu, b); }
 void bus_cpu_set_irq(bus *b, uint8_t asserted)         { cpu_set_irq(b->cpu, asserted); }
+void bus_cpu_add_stall_cycles(bus *b, uint64_t cycles) { cpu_add_stall_cycles(b->cpu, cycles); }
 void bus_cpu_set_stall_cycles(bus *b, uint64_t cycles) { cpu_set_stall_cycles(b->cpu, cycles); }
 void bus_cpu_tick(bus *b)                              { cpu_tick(b->cpu); }
 void bus_cpu_trigger_nmi(bus *b)                       { cpu_trigger_nmi(b->cpu); }
