@@ -51,6 +51,7 @@ typedef struct {
 	uint8_t ppu_ctrl;
 	uint8_t ppu_mask;
 	uint8_t ppu_status;
+	uint8_t suppress_vblank;
 	uint8_t oam_addr;
 
 	uint8_t read_buffer;

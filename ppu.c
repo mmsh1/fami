@@ -396,7 +396,10 @@ vblank_end(ppu *ppu)
 static void
 vblank_start(ppu *ppu)
 {
-	set_status_vblank_enabled(&ppu->ppu_status);
+	if (!ppu->suppress_vblank) {
+		set_status_vblank_enabled(&ppu->ppu_status);
+	}
+	ppu->suppress_vblank = 0;
 	ppu->frame_ready_flag = 1;
 }
 
@@ -458,6 +461,10 @@ ppustatus_read(ppu *ppu)
 	/* 0xE0 = 1110 0000 */
 	uint8_t res = (ppu->io_bus & 0x1F) | (ppu->ppu_status & 0xE0);
 	ppu->io_bus = (ppu->io_bus & 0x1F) | (ppu->ppu_status & 0xE0);
+
+	if (ppu->scanline == 241 && ppu->cycle == 0) {
+		ppu->suppress_vblank = 1;
+	}
 
 	unset_status_vblank_enabled(&ppu->ppu_status);
 	loopy_unset_write_flag(&ppu->vram_reg);
@@ -868,7 +875,10 @@ should_trigger_nmi_on_vblank_tick(ppu *ppu)
 {
 	int is_first_vblank_scanline = ppu->scanline == 241;
 	int is_nmi_trigger_cycle = ppu->cycle == 2;
-	return is_first_vblank_scanline && is_nmi_trigger_cycle && is_nmi_enabled(ppu->ppu_ctrl);
+	return is_first_vblank_scanline
+		&& is_nmi_trigger_cycle
+		&& is_nmi_enabled(ppu->ppu_ctrl)
+		&& is_vblank_enabled(ppu->ppu_status);
 }
 
 void
