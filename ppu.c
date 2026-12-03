@@ -497,7 +497,6 @@ vram_reg_write(ppu *ppu, uint8_t val)
 	} else {
 		ppu->vram_reg.tmp_addr.part.lo = val;
 		ppu->vram_reg.curr_addr = ppu->vram_reg.tmp_addr;
-		ppu->vram_reg.tmp_addr.whole = 0;
 		loopy_unset_write_flag(&ppu->vram_reg);
 	}
 }
@@ -929,9 +928,7 @@ ppu_tick(ppu *ppu)
 	
 	if (exit_vblank) {
 		vblank_end(ppu);
-		if (rendering_enabled) {
-			ppu->ppu_status &= ~(PPUSTATUS_SPRITE_OVERFLOW | PPUSTATUS_SPRITE_ZERO_HIT);
-		}
+		ppu->ppu_status &= ~(PPUSTATUS_SPRITE_OVERFLOW | PPUSTATUS_SPRITE_ZERO_HIT);
 	}
 
 	if (prerender_scanline) {
