@@ -880,6 +880,14 @@ should_trigger_nmi_on_vblank_tick(ppu *ppu)
 		&& is_vblank_enabled(ppu->ppu_status);
 }
 
+static int
+should_reset_oam_addr(ppu *ppu)
+{
+	int is_rendering_scanline = in_range_inc(ppu->scanline, 0, 239) || ppu->scanline == -1;
+	int is_sprite_fetch_cycle = in_range_inc(ppu->cycle, 257, 320);
+	return is_rendering_enabled(ppu->ppu_mask) && is_rendering_scanline && is_sprite_fetch_cycle;
+}
+
 void
 ppu_tick(ppu *ppu)
 {
@@ -912,6 +920,10 @@ ppu_tick(ppu *ppu)
 				update_y_scroll(ppu);
 			}
 		}
+	}
+
+	if (should_reset_oam_addr(ppu)) {
+		ppu->oam_addr = 0;
 	}
 
 	if (visible_scanline && visible_pixel) {
