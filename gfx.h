@@ -8,5 +8,6 @@ void gfx_draw_frame(const uint32_t *);
 void gfx_init();
 int gfx_should_exit();
 void gfx_poll_controller(uint8_t *);
+void gfx_set_target_fps(int);
 
 #endif /* NES_GFX_H */

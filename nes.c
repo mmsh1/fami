@@ -7,7 +7,7 @@
 #include "bus.h"
 #include "gfx.h"
 
-#define RAM_SIZE 0x10000
+enum { RAM_SIZE = 0x10000 };
 
 typedef struct {
 	apu apu;
@@ -89,6 +89,10 @@ nes_init(nes *n)
 	bus_ppu_reset(&n->bus);
 	gfx_init();
 	audio_init(APU_SAMPLE_RATE);
+
+	if (audio_is_ready()) {
+		gfx_set_target_fps(0);
+	}
 }
 
 int

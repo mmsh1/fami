@@ -61,3 +61,9 @@ gfx_poll_controller(uint8_t *reg)
 	if (IsKeyDown(KEY_LEFT))  *reg |= BUTTON_LEFT;
 	if (IsKeyDown(KEY_RIGHT)) *reg |= BUTTON_RIGHT;
 }
+
+void
+gfx_set_target_fps(int fps)
+{
+	SetTargetFPS(fps);
+}

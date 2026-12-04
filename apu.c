@@ -1,10 +1,12 @@
 #include "apu.h"
 #include "bus.h"
+
 #include <stdint.h>
 
-enum {
-	CPU_FREQ = 1789773
-};
+enum { CPU_FREQ = 1789773 };
+
+static const double dc_blocker_coefficient = 0.995;
+static const double lowpass_coefficient = 0.84;
 
 static uint8_t
 length_table[32] = {
@@ -39,23 +41,27 @@ static void apu_sample_tick(apu *);
 static void apu_update_irq(apu *);
 static void apu_write_frame_counter(apu *, uint8_t);
 static void apu_write_status(apu *, uint8_t);
+static int16_t clamp_sample(double);
 static void dmc_restart(apu_dmc *);
 static void dmc_set_enabled(apu_dmc *, uint8_t);
 static void dmc_tick(apu *);
 static void envelope_clock(apu_envelope *, apu_length_counter *);
 static uint8_t envelope_output(const apu_envelope *);
 static void envelope_write(apu_envelope *, apu_length_counter *, uint8_t);
+static int16_t filter_sample(apu *, int16_t);
 static void frame_counter_tick(apu *);
 static void frame_write_tick(apu *);
 static void half_frame_clock(apu *);
 static void length_clock(apu_length_counter *);
 static void length_load(apu_length_counter *, uint8_t);
 static void length_set_enabled(apu_length_counter *, uint8_t);
+static double mix_tnd_channels(uint8_t, uint8_t, uint8_t);
 static uint8_t noise_output(const apu_noise *);
 static void noise_tick(apu_noise *);
 static void period_write_hi(uint16_t *, uint8_t);
 static void period_write_lo(uint16_t *, uint8_t);
-static uint8_t pulse_is_silent(const apu_pulse *, unsigned int);
+static int pulse_is_audible(const apu_pulse *, unsigned int);
+static int pulse_is_silent(const apu_pulse *, unsigned int);
 static uint8_t pulse_output(const apu_pulse *, unsigned int);
 static void pulse_sweep_clock(apu_pulse *, unsigned int);
 static int32_t pulse_target_period(const apu_pulse *, unsigned int);
@@ -72,19 +78,21 @@ apu_mix(apu *apu)
 	uint16_t pulse_sum;
 	uint8_t triangle;
 	uint8_t noise;
+	uint8_t dmc;
 	double pulse_level = 0.0;
 	double tnd_level = 0.0;
 
-	pulse_sum = (uint16_t)(pulse_output(&apu->pulse[0], 0) + pulse_output(&apu->pulse[1], 1));
+	pulse_sum = pulse_output(&apu->pulse[0], 0) + pulse_output(&apu->pulse[1], 1);
 	triangle = triangle_output(&apu->triangle);
 	noise = noise_output(&apu->noise);
+	dmc = apu->dmc.output;
 
 	if (pulse_sum > 0) {
-		pulse_level = 95.88 / (8128.0 / (double)pulse_sum + 100.0);
+		pulse_level = 95.88 / (8128.0 / pulse_sum + 100.0);
 	}
 
-	if (triangle > 0 || noise > 0) {
-		tnd_level = 159.79 / (1.0 / ((double)triangle / 8227.0 + (double)noise / 12241.0) + 100.0);
+	if (triangle > 0 || noise > 0 || dmc > 0) {
+		tnd_level = mix_tnd_channels(triangle, noise, dmc);
 	}
 
 	return (int16_t)((pulse_level + tnd_level) * 32767.0);
@@ -93,13 +101,16 @@ apu_mix(apu *apu)
 static void
 apu_sample_tick(apu *apu)
 {
+	int16_t sample;
+
 	apu->sample_fraction += APU_SAMPLE_RATE;
 	if (apu->sample_fraction < CPU_FREQ) {
 		return;
 	}
 	apu->sample_fraction -= CPU_FREQ;
 	if (apu->audio_buffer_length < APU_AUDIO_BUFFER_SIZE) {
-		apu->audio_buffer[apu->audio_buffer_length] = apu_mix(apu);
+		sample = apu_mix(apu);
+		apu->audio_buffer[apu->audio_buffer_length] = filter_sample(apu, sample);
 		apu->audio_buffer_length++;
 	}
 }
@@ -141,6 +152,18 @@ apu_write_status(apu *apu, uint8_t val)
 	apu_update_irq(apu);
 }
 
+static int16_t
+clamp_sample(double sample)
+{
+	if (sample > 32767.0) {
+		return 32767;
+	}
+	if (sample < -32768.0) {
+		return -32768;
+	}
+	return (int16_t)sample;
+}
+
 static void
 dmc_restart(apu_dmc *dmc)
 {
@@ -166,7 +189,7 @@ dmc_tick(apu *apu)
 	if (dmc->timer > 0) {
 		dmc->timer--;
 	} else {
-		dmc->timer = (uint16_t)(dmc->period - 1);
+		dmc->timer = dmc->period - 1;
 
 		if (!dmc->silence) {
 			if ((dmc->shift_register & 1) && dmc->output <= 125) {
@@ -199,8 +222,7 @@ dmc_tick(apu *apu)
 	dmc->sample_buffer_empty = 0;
 	bus_cpu_add_stall_cycles(apu->bus, 4);
 
-	dmc->current_address = dmc->current_address == 0xFFFF
-		? 0x8000 : (uint16_t)(dmc->current_address + 1);
+	dmc->current_address = dmc->current_address == 0xFFFF ? 0x8000 : dmc->current_address + 1;
 	dmc->bytes_remaining--;
 
 	if (dmc->bytes_remaining == 0) {
@@ -242,7 +264,6 @@ envelope_output(const apu_envelope *envelope)
 	if (envelope->constant_volume) {
 		return envelope->volume;
 	}
-
 	return envelope->decay;
 }
 
@@ -252,6 +273,19 @@ envelope_write(apu_envelope *envelope, apu_length_counter *length, uint8_t val)
 	length->halt = (val & 0x20) != 0;
 	envelope->constant_volume = (val & 0x10) != 0;
 	envelope->volume = val & 0x0F;
+}
+
+static int16_t
+filter_sample(apu *apu, int16_t sample)
+{
+	double input = sample;
+	double highpassed = input - apu->dc_prev_input + dc_blocker_coefficient * apu->dc_prev_output;
+
+	apu->dc_prev_input = input;
+	apu->dc_prev_output = highpassed;
+
+	apu->lowpass_output += lowpass_coefficient * (highpassed - apu->lowpass_output);
+	return clamp_sample(apu->lowpass_output);
 }
 
 static void
@@ -289,12 +323,16 @@ frame_counter_tick(apu *apu)
 		half_frame_clock(apu);
 		break;
 	case 29828:
-		apu->frame_irq = 1;
+		if (!apu->frame_irq_inhibit) {
+			apu->frame_irq = 1;
+		}
 		break;
 	case 29829:
 		quarter_frame_clock(apu);
 		half_frame_clock(apu);
-		apu->frame_irq = 1;
+		if (!apu->frame_irq_inhibit) {
+			apu->frame_irq = 1;
+		}
 		break;
 	case 29830:
 		apu->frame_irq = !apu->frame_irq_inhibit;
@@ -341,7 +379,6 @@ static void
 length_clock(apu_length_counter *length)
 {
 	length->reload_inhibit = length->value > 0;
-
 	if (!length->halt && length->value > 0) {
 		length->value--;
 	}
@@ -364,13 +401,22 @@ length_set_enabled(apu_length_counter *length, uint8_t enabled)
 	}
 }
 
+static double
+mix_tnd_channels(uint8_t triangle, uint8_t noise, uint8_t dmc)
+{
+	double input = triangle / 8227.0 + noise / 12241.0 + dmc / 19994.0;
+	if (input == 0.0) {
+		return 0.0;
+	}
+	return 159.79 / (1.0 / input + 100.0);
+}
+
 static uint8_t
 noise_output(const apu_noise *noise)
 {
 	if (noise->length.value == 0 || (noise->lfsr & 1)) {
 		return 0;
 	}
-
 	return envelope_output(&noise->envelope);
 }
 
@@ -378,25 +424,39 @@ static void
 noise_tick(apu_noise *noise)
 {
 	uint16_t reload = noise->period > 0 ? noise->period - 1 : 0;
+	uint16_t feedback;
+	uint8_t tap;
 
 	if (!timer_tick(&noise->timer, reload)) {
 		return;
 	}
+
+	tap = noise->mode ? 6 : 1;
+	feedback = (noise->lfsr ^ (noise->lfsr >> tap)) & 1;
+	noise->lfsr = (noise->lfsr >> 1) | (feedback << 14);
 }
 
 static void
 period_write_hi(uint16_t *period, uint8_t val)
 {
-	*period = (uint16_t)((*period & 0x00FF) | ((uint16_t)(val & 0x07) << 8));
+	*period = (*period & 0x00FF) | (val & 0x07) << 8;
 }
 
 static void
 period_write_lo(uint16_t *period, uint8_t val)
 {
-	*period = (uint16_t)((*period & 0x0700) | val);
+	*period = (*period & 0x0700) | val;
 }
 
-static uint8_t
+static int
+pulse_is_audible(const apu_pulse *pulse, unsigned int channel)
+{
+	return pulse->length.value > 0
+		&& !pulse_is_silent(pulse, channel)
+		&& pulse_duty_table[pulse->duty][pulse->step];
+}
+
+static int
 pulse_is_silent(const apu_pulse *pulse, unsigned int channel)
 {
 	return pulse->period < 8 || pulse_target_period(pulse, channel) > 0x7FF;
@@ -405,13 +465,9 @@ pulse_is_silent(const apu_pulse *pulse, unsigned int channel)
 static uint8_t
 pulse_output(const apu_pulse *pulse, unsigned int channel)
 {
-	/* TODO: create wrapper func */
-	if (pulse->length.value == 0
-		|| pulse_is_silent(pulse, channel)
-		|| !pulse_duty_table[pulse->duty][pulse->step]) {
+	if (!pulse_is_audible(pulse, channel)) {
 		return 0;
 	}
-
 	return envelope_output(&pulse->envelope);
 }
 
@@ -419,7 +475,7 @@ static int32_t
 pulse_target_period(const apu_pulse *pulse, unsigned int channel)
 {
 	int32_t target = pulse->period;
-	int32_t change = (int32_t)(pulse->period >> pulse->sweep.shift);
+	int32_t change = pulse->period >> pulse->sweep.shift;
 
 	if (pulse->sweep.negate) {
 		target -= change;
@@ -439,7 +495,7 @@ pulse_tick(apu_pulse *pulse)
 	if (!timer_tick(&pulse->timer, pulse->period)) {
 		return;
 	}
-	pulse->step = (uint8_t)((pulse->step + 1) & 7);
+	pulse->step = (pulse->step + 1) & 7;
 }
 
 static void
@@ -527,10 +583,9 @@ static uint8_t
 triangle_output(const apu_triangle *triangle)
 {
 	if (triangle->step < 16) {
-		return (uint8_t)(15 - triangle->step);
+		return 15 - triangle->step;
 	}
-
-	return (uint8_t)(triangle->step - 16);
+	return triangle->step - 16;
 }
 
 static void
@@ -540,7 +595,7 @@ triangle_tick(apu_triangle *triangle)
 		return;
 	}
 	if (triangle->length.value > 0 && triangle->linear_value > 0) {
-		triangle->step = (uint8_t)((triangle->step + 1) & 31);
+		triangle->step = (triangle->step + 1) & 31;
 	}
 }
 
@@ -673,10 +728,10 @@ apu_write(apu *apu, uint16_t addr, uint8_t val)
 		apu->dmc.output = val & 0x7F;
 		break;
 	case 0x4012:
-		apu->dmc.sample_address = (uint16_t)(0xC000 + (uint16_t)val * 64);
+		apu->dmc.sample_address = (uint16_t)(0xC000 + val * 64);
 		break;
 	case 0x4013:
-		apu->dmc.sample_length = (uint16_t)((uint16_t)val * 16 + 1);
+		apu->dmc.sample_length = (uint16_t)(val * 16 + 1);
 		break;
 	case 0x4015:
 		apu_write_status(apu, val);

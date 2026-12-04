@@ -112,6 +112,10 @@ typedef struct {
 
 	uint32_t sample_fraction;
 
+	double dc_prev_input;
+	double dc_prev_output;
+	double lowpass_output;
+
 	int16_t audio_buffer[APU_AUDIO_BUFFER_SIZE];
 	uint64_t audio_buffer_length;
 
