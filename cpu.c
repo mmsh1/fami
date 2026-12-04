@@ -1319,9 +1319,11 @@ OP_LAS(cpu *cpu)
 static void
 OP_LAX(cpu *cpu)
 {
-	OP_LDA(cpu);
-	cpu->X = get8(cpu);
-	upd_zn(cpu, cpu->X);
+	uint8_t val = get8(cpu);
+
+	cpu->A = val;
+	cpu->X = val;
+	upd_zn(cpu, val);
 }
 
 static void
