@@ -20,7 +20,8 @@ enum {
 
 enum {
 	PALETTE_START = 0x3F00,
-	NAMETABLE_SIZE = 0x1000
+	NAMETABLE_SIZE = 0x1000,
+	PPU_ADDR_SPACE_SIZE = 0x4000
 };
 
 enum {
@@ -52,6 +53,7 @@ enum {
 	FINE_Y_SCROLL = 0x7000,   /* 0111 0000 0000 0000 */
 	NAMETABLE_Y = 0x0800,     /* 0000 1000 0000 0000 */
 	NAMETABLE_X = 0x0400,     /* 0000 0100 0000 0000 */
+	NAMETABLE = 0x0C00,       /* 0000 1100 0000 0000 */
 	COARSE_Y_SCROLL = 0x03E0, /* 0000 0011 1110 0000 */
 	COARSE_X_SCROLL = 0x001F  /* 0000 0000 0001 1111 */
 };
@@ -85,6 +87,54 @@ ppu_colors[0x40] = {
 	0xE4E594FF, 0xCFEF96FF, 0xBDF4ABFF, 0xB3F3CCFF,
 	0xB5EBF2FF, 0xB8B8B8FF, 0x000000FF, 0x000000FF
 };
+
+static void background_pipeline(ppu *, int, int);
+static uint16_t bg_tile_addr(ppu *);
+static void clear_sprites(ppu *);
+static sprite create_empty_sprite();
+static void evaluate_sprites(ppu *);
+static void fetch_attr_table(ppu *);
+static void fetch_hi_tile(ppu *);
+static void fetch_lo_tile(ppu *);
+static void fetch_sprites(ppu *);
+static void fetch_tile_id(ppu *);
+static uint16_t get_attr_byte_addr(address);
+static uint8_t get_bg_pixel_addr(ppu *);
+static uint8_t get_fg_pixel_addr(ppu *);
+static uint16_t get_sprite_addr(ppu *, sprite);
+static int is_sprite_zero_hit_allowed(ppu *, int);
+static void load_next_tile(ppu *);
+static uint16_t mirror_nametable_addr(ppu *, uint16_t);
+static uint8_t nametable_read(ppu *, uint16_t);
+static void nametable_write(ppu *, uint16_t, uint8_t);
+static void oam_dma_write(ppu *, uint8_t);
+static uint16_t palette_index(uint16_t);
+static uint8_t palette_read(ppu *, uint16_t);
+static void palette_write(ppu *, uint16_t, uint8_t);
+static uint8_t ppudata_read(ppu *);
+static uint8_t ppustatus_read(ppu *);
+static void render_pixel(ppu *);
+static uint8_t reverse_bits(uint8_t);
+static void scroll_reg_write(ppu *, uint8_t);
+static uint8_t select_priority(uint8_t, uint8_t);
+static void set_pixel(ppu *, int, int, uint32_t);
+static int should_reset_oam_addr(ppu *);
+static int should_set_sprite_zero_hit(ppu *, int, uint8_t);
+static int should_trigger_nmi_on_enable_write(ppu *, uint8_t);
+static int should_trigger_nmi_on_vblank_tick(ppu *);
+static void sprite_pipeline(ppu *);
+static uint8_t sprite_pixel_color(ppu *, int , int );
+static void update_counters(ppu *);
+static void update_shift(ppu *);
+static void update_x_scroll(ppu *);
+static void update_y_scroll(ppu *);
+static void vblank_end(ppu *);
+static void vblank_start(ppu *);
+static void vram_addr_increment(ppu *);
+static uint16_t vram_addr_read(ppu *);
+static uint8_t vram_data_read(ppu *, uint16_t);
+static void vram_data_write(ppu *, uint16_t, uint8_t);
+static void vram_reg_write(ppu *, uint8_t);
 
 static inline int in_range(int num, int lo, int hi)     { return (num >= lo) && (num < hi); }
 static inline int in_range_inc(int num, int lo, int hi) { return (num >= lo) && (num <= hi); }
@@ -122,6 +172,7 @@ static inline uint16_t loopy_get(uint16_t reg, uint16_t mask, uint8_t shift) { r
 static inline uint16_t loopy_get_coarse_x(address reg)                       { return loopy_get(reg.whole, COARSE_X_SCROLL, 0); }
 static inline uint16_t loopy_get_coarse_y(address reg)                       { return loopy_get(reg.whole, COARSE_Y_SCROLL, 5); }
 static inline uint16_t loopy_get_fine_y(address reg)                         { return loopy_get(reg.whole, FINE_Y_SCROLL, 12); }
+static inline uint16_t loopy_get_nametable(address reg)                      { return loopy_get(reg.whole, NAMETABLE, 10); }
 static inline uint16_t loopy_get_nametable_x(address reg)                    { return loopy_get(reg.whole, NAMETABLE_X, 10); }
 static inline uint16_t loopy_get_nametable_y(address reg)                    { return loopy_get(reg.whole, NAMETABLE_Y, 11); }
 
@@ -144,9 +195,69 @@ static inline void loopy_unset_write_flag(loopy_reg *reg) { reg->write_flag = 0;
 static inline void loopy_toggle_nametable_x(address *reg) { reg->whole ^= NAMETABLE_X; }
 static inline void loopy_toggle_nametable_y(address *reg) { reg->whole ^= NAMETABLE_Y; }
 
-static inline int is_palette_addr(uint16_t addr) { return (addr % 0x4000) >= PALETTE_START; }
+static inline int is_palette_addr(uint16_t addr)              { return (addr % 0x4000) >= PALETTE_START; }
+static inline uint32_t nes_palette_to_rgb(uint16_t color_idx) { return ppu_colors[color_idx & 0x3F]; }
 
-static inline sprite
+static void
+background_pipeline(ppu *ppu, int visible_pixel, int prerender_pixel)
+{
+	int in_fetch_range = visible_pixel || prerender_pixel;
+	int in_shift_range = in_range_inc(ppu->cycle, 2, 257) || in_range_inc(ppu->cycle, 322, 337);
+	int new_pixel_group = (ppu->cycle % 8 == 1);
+
+	if (in_fetch_range) {
+		switch (ppu->cycle % 8) {
+		case 0:
+			update_x_scroll(ppu);
+			break;
+		case 1:
+			fetch_tile_id(ppu);
+			break;
+		case 3:
+			fetch_attr_table(ppu);
+			break;
+		case 5:
+			fetch_lo_tile(ppu);
+			break;
+		case 7:
+			fetch_hi_tile(ppu);
+			break;
+		}
+	}
+
+	if (in_shift_range) {
+		update_shift(ppu);
+
+		if (new_pixel_group) {
+		  load_next_tile(ppu);
+		}
+	}
+
+	if (ppu->cycle == 257) {
+		/* Copy X: v: ....F.. ...EDCBA = t: ....F.. ...EDCBA */
+		loopy_upd_from_tmp_coarse_x(&ppu->vram_reg);
+		loopy_upd_from_tmp_nametable_x(&ppu->vram_reg);
+	}
+}
+
+static uint16_t
+bg_tile_addr(ppu *ppu)
+{
+	uint16_t pattern_table = is_bg_tile_select_mode_enabled(ppu->ppu_ctrl) ? 0x1000 : 0;
+	uint16_t addr = pattern_table + ppu->next_tile.tile_id * 0x10;
+	return addr + loopy_get_fine_y(ppu->vram_reg.curr_addr);
+}
+
+static void
+clear_sprites(ppu *ppu)
+{
+	int i;
+	for (i = 0; i < OAM2_SIZE_BYTES; i++) {
+		ppu->oam2.bytes[i] = 0xFF;
+	}
+}
+
+static sprite
 create_empty_sprite()
 {
 	return (sprite){
@@ -155,400 +266,6 @@ create_empty_sprite()
 		.attributes = 0xFF,
 		.pos_x = 0xFF
 	};
-}
-
-static inline void
-set_pixel(ppu *ppu, int x, int y, uint32_t color)
-{
-	uint8_t r = (uint8_t)(color >> 24);
-	uint8_t g = (uint8_t)(color >> 16);
-	uint8_t b = (uint8_t)(color >> 8);
-	uint8_t a = (uint8_t)color;
-	uint32_t rgba = (a << 24) | (b << 16) | (g << 8) | r;
-
-	ppu->frame_buffer[x + y * 256] = rgba;
-}
-
-static inline uint8_t
-select_priority(uint8_t bg_pixel, uint8_t fg_pixel)
-{
-	return (fg_pixel == 0) ? bg_pixel : fg_pixel;
-	/* TODO: add sprite priority */
-}
-
-static inline uint8_t
-reverse_bits(uint8_t x) {
-	x = (x >> 4) | (x << 4);
-	x = ((x >> 2) & 0x33) | ((x & 0x33) << 2);
-	x = ((x >> 1) & 0x55) | ((x & 0x55) << 1);
-	return x;
-}
-
-static uint16_t
-mirror_nametable_addr(ppu *ppu, uint16_t addr)
-{
-	mirroring_type mt = bus_cartridge_get_mirroring(ppu->bus);
-	switch (mt) {
-	case HORIZONTAL_MIRRORING:
-		addr = ((addr / 2) & 0x400) + (addr % 0x400);
-		break;
-	case VERTICAL_MIRRORING:
-		addr %= 0x800;
-		break;
-	case SINGLE_SCREEN_A:
-	case SINGLE_SCREEN_B:
-	case FOUR_SCREEN:
-	case INVALID_MIRRORING: // TODO:
-	default:
-		addr -= 0x2000;
-	}
-
-	return addr;
-}
-
-static uint8_t
-nametable_read(ppu *ppu, uint16_t addr)
-{
-	addr = mirror_nametable_addr(ppu, addr);
-	return ppu->vram[addr];
-}
-
-static void
-nametable_write(ppu *ppu, uint16_t addr, uint8_t val)
-{
-	addr = mirror_nametable_addr(ppu, addr);
-	ppu->vram[addr] = val;
-}
-
-static inline uint16_t
-palette_index(uint16_t addr)
-{
-	switch (addr) {
-	case 0x3F10:
-	case 0x3F14:
-	case 0x3F18:
-	case 0x3F1C:
-		addr -= 0x10;
-	}
-	addr -= 0x3F00;
-	addr %= 0x20;
-
-	return addr;
-}
-
-static uint8_t
-palette_read(ppu *ppu, uint16_t addr)
-{
-	uint8_t color = ppu->palette[palette_index(addr)] & 0x3F; /* TODO: */
-
-	if (is_greyscale_enabled(ppu->ppu_mask)) {
-		color &= 0x30;
-	}
-
-	return color | (ppu->io_bus & 0xC0);
-
-}
-
-static void
-palette_write(ppu *ppu, uint16_t addr, uint8_t val)
-{
-	ppu->palette[palette_index(addr)] = val & 0x3F; /* TODO: ? */
-}
-
-static inline void
-update_shift(ppu *ppu)
-{
-	ppu->shift.tile_lo <<= 1;
-	ppu->shift.tile_hi <<= 1;
-	ppu->shift.attr_lo <<= 1;
-	ppu->shift.attr_hi <<= 1;
-}
-
-static inline void
-load_next_tile(ppu *ppu)
-{
-	ppu->shift.tile_lo |= ppu->next_tile.tile_lo;
-	ppu->shift.tile_hi |= ppu->next_tile.tile_hi;
-	ppu->shift.attr_lo |= (ppu->next_tile.attr & 0x1) ? 0xFF : 0x00;
-	ppu->shift.attr_hi |= (ppu->next_tile.attr & 0x2) ? 0xFF : 0x00;
-}
-
-static uint8_t
-get_bg_pixel_addr(ppu *ppu)
-{
-	uint8_t bit_hi, bit_lo, color;
-	uint8_t pal_hi, pal_lo;
-	uint8_t x_scroll = ppu->vram_reg.fine_x_scroll;
-	uint8_t shift = 15 - x_scroll;
-	uint8_t palette;
-	uint16_t mask = 0x8000 >> x_scroll;
-	
-	if (!is_bg_left_col_enabled(ppu->ppu_mask) && ppu->cycle < 9) {
-		return 0;
-	}
-
-	bit_hi = ((ppu->shift.tile_hi & mask) >> shift) & 0x01;
-	bit_lo = ((ppu->shift.tile_lo & mask) >> shift) & 0x01;
-	color = (bit_hi << 1) | bit_lo;
-
-	if (color == 0) {
-		return 0;
-	}
-
-	pal_hi = ((ppu->shift.attr_hi & mask) >> shift) & 0x01;
-	pal_lo = ((ppu->shift.attr_lo & mask) >> shift) & 0x01;
-	palette = (pal_hi << 1) | pal_lo;
-
-	return (uint8_t)(palette * 4 + color);
-}
-
-static uint8_t
-sprite_pixel_color(ppu *ppu, int i, int x)
-{
-	uint8_t sprite_x = ppu->fetched_sprites[i].x;
-	uint8_t pixel_in_sprite;
-	uint8_t bit_hi, bit_lo;
-
-	if (sprite_x == 0xFF || x < sprite_x || x >= sprite_x + 8) {
-		return 0;
-	}
-
-	pixel_in_sprite = (uint8_t)(x - sprite_x);
-	bit_hi = (ppu->fetched_sprites[i].tile_hi >> pixel_in_sprite) & 0x01;
-	bit_lo = (ppu->fetched_sprites[i].tile_lo >> pixel_in_sprite) & 0x01;
-	return (bit_hi << 1) | bit_lo;
-}
-
-static uint8_t
-get_fg_pixel_addr(ppu *ppu)
-{
-	uint8_t color;
-	uint16_t palette;
-	int x = ppu->cycle - 1;
-	int i;
-
-	if (!is_fg_left_col_enabled(ppu->ppu_mask) && ppu->cycle < 9) {
-		return 0;
-	}
-
-	for (i = 7; i >= 0; i--) {
-		color = sprite_pixel_color(ppu, i, x);
-		if (color == 0) {
-			continue;
-		}
-
-		palette = 4 + get_sprite_palette(ppu->fetched_sprites[i].attributes);
-		return (uint8_t)(palette * 4 + color);
-	}
-
-	return 0;
-}
-
-static void
-oam_dma_write(ppu *ppu, uint8_t idx)
-{
-	/* TODO: should we set stall cycles or add them? investigate */
-	uint64_t total = bus_cpu_get_total_cycles(ppu->bus);
-	uint64_t stall = total % 2 == 1 ? 513 : 514;
-	uint8_t addr;
-	int i;
-
-	bus_cpu_set_stall_cycles(ppu->bus, stall);
-
-	for (i = 0; i < OAM_SIZE_BYTES; i++) {
-		addr = ppu->oam_addr + (uint8_t)i;
-		ppu->oam.bytes[addr] = bus_read(ppu->bus, idx * OAM_SIZE_BYTES + i);
-	}
-}
-
-static void
-scroll_reg_write(ppu *ppu, uint8_t val)
-{
-	/* TODO: unreadable! rewrite */
-	if (ppu->vram_reg.write_flag == 0) {
-		/*
-			NOTE:
-			t: ....... ...ABCDE <- d: ABCDE...
-			x:              FGH <- d: .....FGH
-			w:                  <- 1
-		*/
-		loopy_set_coarse_x(&ppu->vram_reg.tmp_addr, val >> 3);
-		ppu->vram_reg.fine_x_scroll = val & 0x7;
-		loopy_set_write_flag(&ppu->vram_reg);
-	} else {
-		/*
-			NOTE:
-			t: FGH..AB CDE..... <- d: ABCDEFGH
-			w:                  <- 0
-		*/
-		loopy_set_fine_y(&ppu->vram_reg.tmp_addr, val & 0x7);
-		loopy_set_coarse_y(&ppu->vram_reg.tmp_addr, val >> 3);
-		loopy_unset_write_flag(&ppu->vram_reg);
-	}
-}
-
-static void
-vblank_end(ppu *ppu)
-{
-	unset_status_vblank_enabled(&ppu->ppu_status);
-}
-
-static void
-vblank_start(ppu *ppu)
-{
-	if (!ppu->suppress_vblank) {
-		set_status_vblank_enabled(&ppu->ppu_status);
-	}
-	ppu->suppress_vblank = 0;
-	ppu->frame_ready_flag = 1;
-}
-
-static void
-vram_addr_increment(ppu *ppu)
-{
-	uint16_t inc_val = is_increment_mode_enabled(ppu->ppu_ctrl) ? 32 : 1;
-	ppu->vram_reg.curr_addr.whole += inc_val;
-}
-
-static uint16_t
-vram_addr_read(ppu *ppu)
-{
-	uint16_t addr = ppu->vram_reg.curr_addr.whole;
-	vram_addr_increment(ppu);
-	return addr;
-}
-
-static uint8_t
-vram_data_read(ppu *ppu, uint16_t addr)
-{
-	addr &= 0x3FFF; /* TODO: rewrite somehow? */
-
-	if (addr < 0x2000) {
-		return bus_cartridge_read(ppu->bus, addr);
-	}
-
-	if (addr < 0x3F00) {
-		return nametable_read(ppu, addr);
-	}
-
-	if (addr < 0x4000) {
-		return palette_read(ppu, addr);
-	}
-
-	fprintf(stderr, "invalid vram_data_read: %d\n", addr);
-	exit(1);
-	//return 0x0; /* TODO: assert? */
-}
-
-static void
-vram_data_write(ppu *ppu, uint16_t addr, uint8_t val)
-{
-	addr &= 0x3FFF; /* TODO: rewrite somehow? */
-
-	if (addr < 0x2000) {
-		bus_cartridge_write(ppu->bus, addr, val);
-	} else if (addr < 0x3F00) {
-		nametable_write(ppu, addr, val);
-	} else if (addr < 0x4000) {
-		palette_write(ppu, addr, val);
-	}
-}
-
-static uint8_t
-ppustatus_read(ppu *ppu)
-{
-	/* 0x1F = 0001 1111 */
-	/* 0xE0 = 1110 0000 */
-	uint8_t res = (ppu->io_bus & 0x1F) | (ppu->ppu_status & 0xE0);
-	ppu->io_bus = (ppu->io_bus & 0x1F) | (ppu->ppu_status & 0xE0);
-
-	if (ppu->scanline == 241 && ppu->cycle == 0) {
-		ppu->suppress_vblank = 1;
-	}
-
-	unset_status_vblank_enabled(&ppu->ppu_status);
-	loopy_unset_write_flag(&ppu->vram_reg);
-	return res;
-}
-
-static uint8_t
-ppudata_read(ppu *ppu)
-{
-	uint16_t addr = ppu->vram_reg.curr_addr.whole;
-	uint8_t val = ppu->read_buffer;
-
-	vram_addr_increment(ppu);
-
-	if (!is_palette_addr(addr)) {
-		ppu->read_buffer = vram_data_read(ppu, addr);
-		return val;
-	}
-
-	ppu->read_buffer = vram_data_read(ppu, addr - NAMETABLE_SIZE);
-	return vram_data_read(ppu, addr);
-}
-
-static inline void
-vram_reg_write(ppu *ppu, uint8_t val)
-{
-	if (ppu->vram_reg.write_flag == 0) {
-		ppu->vram_reg.tmp_addr.part.hi = val & 0x3F;
-		loopy_set_write_flag(&ppu->vram_reg);
-	} else {
-		ppu->vram_reg.tmp_addr.part.lo = val;
-		ppu->vram_reg.curr_addr = ppu->vram_reg.tmp_addr;
-		loopy_unset_write_flag(&ppu->vram_reg);
-	}
-}
-
-static inline uint32_t
-nes_palette_to_rgb(uint16_t color_idx)
-{
-	return ppu_colors[color_idx & 0x3F];
-}
-
-static int
-sprite_zero_hit_allowed(ppu *ppu, int x)
-{
-	return x != 255 &&
-		(x > 7 || is_bg_left_col_enabled(ppu->ppu_mask)) &&
-		(x > 7 || is_fg_left_col_enabled(ppu->ppu_mask)) &&
-		ppu->oam.sprites[0].pos_y < 239;
-}
-
-static void
-render_pixel(ppu *ppu)
-{
-	int x = ppu->cycle - 1;
-	int y = ppu->scanline;
-
-	uint8_t bg_pixel_addr = is_bg_rendering_enabled(ppu->ppu_mask) ? get_bg_pixel_addr(ppu) : 0;
-	uint8_t fg_pixel_addr = is_fg_rendering_enabled(ppu->ppu_mask) ? get_fg_pixel_addr(ppu) : 0;
-
-	/* TODO: reorganize! */
-	if (bg_pixel_addr != 0 &&
-		is_fg_rendering_enabled(ppu->ppu_mask) &&
-		ppu->sprite_zero_index >= 0 &&
-		sprite_zero_hit_allowed(ppu, x) &&
-		sprite_pixel_color(ppu, ppu->sprite_zero_index, x) != 0) {
-		set_status_sprite_zero_hit(&ppu->ppu_status);
-	}
-
-	uint16_t pixel_addr = 0x3F00 + select_priority(bg_pixel_addr, fg_pixel_addr);
-	uint16_t color_idx = vram_data_read(ppu, pixel_addr);
-	uint32_t color = nes_palette_to_rgb(color_idx);
-
-	set_pixel(ppu, x, y, color);
-}
-
-static void
-clear_sprites(ppu *ppu)
-{
-	int i;
-
-	for (i = 0; i < OAM2_SIZE_BYTES; i++) {
-		ppu->oam2.bytes[i] = 0xFF;
-	}
 }
 
 static void
@@ -583,7 +300,7 @@ evaluate_sprites(ppu *ppu)
 
 		sprite_top = y;
 		sprite_bottom = y + get_sprites_height(ppu->ppu_ctrl);
-		
+
 		if (in_range(ppu->scanline, sprite_top, sprite_bottom)) {
 			set_status_sprite_overflow(&ppu->ppu_status);
 			break;
@@ -591,31 +308,32 @@ evaluate_sprites(ppu *ppu)
 	}
 }
 
-static uint16_t
-get_sprite_addr(ppu *ppu, sprite sprite)
+static void
+fetch_attr_table(ppu *ppu)
 {
-	int sprite_height = get_sprites_height(ppu->ppu_ctrl);
-	uint8_t y_pos = (uint8_t)ppu->scanline - sprite.pos_y;
-	uint16_t tile_idx = sprite.tile_idx;
-	uint16_t pattern_table;
+	address addr = ppu->vram_reg.curr_addr;
+	uint16_t attr_addr = get_attr_byte_addr(addr);
+	uint8_t attr_byte = vram_data_read(ppu, attr_addr);
 
-	if (is_sprite_vertical_flip_enabled(sprite.attributes)) {
-		y_pos = sprite_height - y_pos - 1;
-	}
+	uint16_t coarse_x = loopy_get_coarse_x(addr);
+	uint16_t coarse_y = loopy_get_coarse_y(addr);
+	uint8_t shift = (coarse_y & 0x02) << 1 | (coarse_x & 0x02);
 
-	if (sprite_height == 8) {
-		pattern_table = is_sprite_tile_select_enabled(ppu->ppu_ctrl) ? 0x1000 : 0;
-	} else {
-		pattern_table = (tile_idx & 1) ? 0x1000 : 0;
-		tile_idx &= 0xFE; /* 1111 1110 */
+	ppu->next_tile.attr = (attr_byte >> shift) & 0x03;
+}
 
-		if (y_pos >= 8) {
-			tile_idx += 1;
-			y_pos -= 8;
-		}
-	}
+static void
+fetch_hi_tile(ppu *ppu)
+{
+	uint16_t addr = bg_tile_addr(ppu);
+	ppu->next_tile.tile_hi = vram_data_read(ppu, addr + 8);
+}
 
-	return pattern_table + tile_idx * 16 + y_pos;
+static void
+fetch_lo_tile(ppu *ppu)
+{
+	uint16_t addr = bg_tile_addr(ppu);
+	ppu->next_tile.tile_lo = vram_data_read(ppu, addr);
 }
 
 static void
@@ -659,25 +377,428 @@ fetch_sprites(ppu *ppu)
 }
 
 static void
-fetch_attr_table(ppu *ppu)
+fetch_tile_id(ppu *ppu)
 {
-	address addr = ppu->vram_reg.curr_addr;
-	/* TODO: rewrite! */
-	uint16_t attr_byte_addr = 0x23C0 | (addr.whole & 0x0C00) | ((addr.whole >> 4) & 0x38) | ((addr.whole >> 2) & 0x07);
-	uint8_t attr_byte = vram_data_read(ppu, attr_byte_addr);
+	uint16_t addr = 0x2000 | (ppu->vram_reg.curr_addr.whole & 0x0FFF);
+	ppu->next_tile.tile_id = vram_data_read(ppu, addr);
+}
 
-	uint16_t coarse_x = loopy_get_coarse_x(addr);
-	uint16_t coarse_y = loopy_get_coarse_y(addr);
-	uint8_t shift = (coarse_y & 0x02) << 1 | (coarse_x & 0x02);
+static uint16_t
+get_attr_byte_addr(address addr)
+{
+	uint16_t attr_col = loopy_get_coarse_x(addr) / 4;
+	uint16_t attr_row = loopy_get_coarse_y(addr) / 4;
+	uint16_t nametable_offset = loopy_get_nametable(addr) * 0x0400;
+	return 0x23C0 + nametable_offset + (attr_row * 8) + attr_col;
+}
 
-	ppu->next_tile.attr = (attr_byte >> shift) & 0x03;
+static uint8_t
+get_bg_pixel_addr(ppu *ppu)
+{
+	uint8_t bit_hi, bit_lo, color;
+	uint8_t pal_hi, pal_lo;
+	uint8_t x_scroll = ppu->vram_reg.fine_x_scroll;
+	uint8_t shift = 15 - x_scroll;
+	uint8_t palette;
+	uint16_t mask = 0x8000 >> x_scroll;
+	
+	if (!is_bg_left_col_enabled(ppu->ppu_mask) && ppu->cycle < 9) {
+		return 0;
+	}
+
+	bit_hi = ((ppu->shift.tile_hi & mask) >> shift) & 0x01;
+	bit_lo = ((ppu->shift.tile_lo & mask) >> shift) & 0x01;
+	color = (bit_hi << 1) | bit_lo;
+
+	if (color == 0) {
+		return 0;
+	}
+
+	pal_hi = ((ppu->shift.attr_hi & mask) >> shift) & 0x01;
+	pal_lo = ((ppu->shift.attr_lo & mask) >> shift) & 0x01;
+	palette = (pal_hi << 1) | pal_lo;
+
+	return (uint8_t)(palette * 4 + color);
+}
+
+static uint8_t
+get_fg_pixel_addr(ppu *ppu)
+{
+	uint8_t color;
+	uint16_t palette;
+	int x = ppu->cycle - 1;
+	int i;
+
+	if (!is_fg_left_col_enabled(ppu->ppu_mask) && ppu->cycle < 9) {
+		return 0;
+	}
+
+	for (i = 7; i >= 0; i--) {
+		color = sprite_pixel_color(ppu, i, x);
+		if (color == 0) {
+			continue;
+		}
+
+		palette = 4 + get_sprite_palette(ppu->fetched_sprites[i].attributes);
+		return (uint8_t)(palette * 4 + color);
+	}
+
+	return 0;
+}
+
+static uint16_t
+get_sprite_addr(ppu *ppu, sprite sprite)
+{
+	int sprite_height = get_sprites_height(ppu->ppu_ctrl);
+	uint8_t y_pos = (uint8_t)ppu->scanline - sprite.pos_y;
+	uint16_t tile_idx = sprite.tile_idx;
+	uint16_t pattern_table;
+
+	if (is_sprite_vertical_flip_enabled(sprite.attributes)) {
+		y_pos = sprite_height - y_pos - 1;
+	}
+
+	if (sprite_height == 8) {
+		pattern_table = is_sprite_tile_select_enabled(ppu->ppu_ctrl) ? 0x1000 : 0;
+	} else {
+		pattern_table = (tile_idx & 1) ? 0x1000 : 0;
+		tile_idx &= 0xFE; /* 1111 1110 */
+
+		if (y_pos >= 8) {
+			tile_idx += 1;
+			y_pos -= 8;
+		}
+	}
+
+	return pattern_table + tile_idx * 16 + y_pos;
+}
+
+static int
+is_sprite_zero_hit_allowed(ppu *ppu, int x)
+{
+	return x != 255 &&
+		(x > 7 || is_bg_left_col_enabled(ppu->ppu_mask)) &&
+		(x > 7 || is_fg_left_col_enabled(ppu->ppu_mask)) &&
+		ppu->oam.sprites[0].pos_y < 239;
+}
+
+static void
+load_next_tile(ppu *ppu)
+{
+	ppu->shift.tile_lo |= ppu->next_tile.tile_lo;
+	ppu->shift.tile_hi |= ppu->next_tile.tile_hi;
+	ppu->shift.attr_lo |= (ppu->next_tile.attr & 0x1) ? 0xFF : 0x00;
+	ppu->shift.attr_hi |= (ppu->next_tile.attr & 0x2) ? 0xFF : 0x00;
+}
+
+static uint16_t
+mirror_nametable_addr(ppu *ppu, uint16_t addr)
+{
+	mirroring_type mt = bus_cartridge_get_mirroring(ppu->bus);
+	switch (mt) {
+	case HORIZONTAL_MIRRORING:
+		addr = ((addr / 2) & 0x400) + (addr % 0x400);
+		break;
+	case VERTICAL_MIRRORING:
+		addr %= 0x800;
+		break;
+	case SINGLE_SCREEN_A:
+	case SINGLE_SCREEN_B:
+	case FOUR_SCREEN:
+	case INVALID_MIRRORING: // TODO:
+	default:
+		addr -= 0x2000;
+	}
+
+	return addr;
+}
+
+static uint8_t
+nametable_read(ppu *ppu, uint16_t addr)
+{
+	addr = mirror_nametable_addr(ppu, addr);
+	return ppu->vram[addr];
+}
+
+static void
+nametable_write(ppu *ppu, uint16_t addr, uint8_t val)
+{
+	addr = mirror_nametable_addr(ppu, addr);
+	ppu->vram[addr] = val;
+}
+
+static void
+oam_dma_write(ppu *ppu, uint8_t idx)
+{
+	/* TODO: should we set stall cycles or add them? investigate */
+	uint64_t total = bus_cpu_get_total_cycles(ppu->bus);
+	uint64_t stall = total % 2 == 1 ? 513 : 514;
+	uint8_t addr;
+	int i;
+
+	bus_cpu_set_stall_cycles(ppu->bus, stall);
+
+	for (i = 0; i < OAM_SIZE_BYTES; i++) {
+		addr = ppu->oam_addr + (uint8_t)i;
+		ppu->oam.bytes[addr] = bus_read(ppu->bus, idx * OAM_SIZE_BYTES + i);
+	}
+}
+
+static uint16_t
+palette_index(uint16_t addr)
+{
+	addr %= 0x20;
+	switch (addr) {
+	case 0x10:
+	case 0x14:
+	case 0x18:
+	case 0x1C:
+		addr -= 0x10;
+	}
+	return addr;
+}
+
+static uint8_t
+palette_read(ppu *ppu, uint16_t addr)
+{
+	uint8_t color = ppu->palette[palette_index(addr)] % 0x40;
+	uint8_t open_bus_bits = ppu->io_bus & 0xC0;
+
+	if (is_greyscale_enabled(ppu->ppu_mask)) {
+		color &= 0x30;
+	}
+	return color | open_bus_bits;
+}
+
+static void
+palette_write(ppu *ppu, uint16_t addr, uint8_t val)
+{
+	ppu->palette[palette_index(addr)] = val % 0x40;
+}
+
+static uint8_t
+ppudata_read(ppu *ppu)
+{
+	uint16_t addr = ppu->vram_reg.curr_addr.whole;
+	uint8_t val = ppu->read_buffer;
+
+	vram_addr_increment(ppu);
+
+	if (!is_palette_addr(addr)) {
+		ppu->read_buffer = vram_data_read(ppu, addr);
+		return val;
+	}
+
+	ppu->read_buffer = vram_data_read(ppu, addr - NAMETABLE_SIZE);
+	return vram_data_read(ppu, addr);
+}
+
+static uint8_t
+ppustatus_read(ppu *ppu)
+{
+	/* 0x1F = 0001 1111 */
+	/* 0xE0 = 1110 0000 */
+	uint8_t res = (ppu->io_bus & 0x1F) | (ppu->ppu_status & 0xE0);
+	ppu->io_bus = (ppu->io_bus & 0x1F) | (ppu->ppu_status & 0xE0);
+
+	if (ppu->scanline == 241 && ppu->cycle == 0) {
+		ppu->suppress_vblank = 1;
+	}
+
+	unset_status_vblank_enabled(&ppu->ppu_status);
+	loopy_unset_write_flag(&ppu->vram_reg);
+	return res;
+}
+
+static void
+render_pixel(ppu *ppu)
+{
+	int x = ppu->cycle - 1;
+	int y = ppu->scanline;
+
+	uint8_t bg_pixel_addr = is_bg_rendering_enabled(ppu->ppu_mask) ? get_bg_pixel_addr(ppu) : 0;
+	uint8_t fg_pixel_addr = is_fg_rendering_enabled(ppu->ppu_mask) ? get_fg_pixel_addr(ppu) : 0;
+
+	if (should_set_sprite_zero_hit(ppu, x, bg_pixel_addr)) {
+		set_status_sprite_zero_hit(&ppu->ppu_status);
+	}
+
+	uint16_t pixel_addr = 0x3F00 + select_priority(bg_pixel_addr, fg_pixel_addr);
+	uint16_t color_idx = vram_data_read(ppu, pixel_addr);
+	uint32_t color = nes_palette_to_rgb(color_idx);
+
+	set_pixel(ppu, x, y, color);
+}
+
+static uint8_t
+reverse_bits(uint8_t x)
+{
+	x = (x >> 4) | (x << 4);
+	x = ((x >> 2) & 0x33) | ((x & 0x33) << 2);
+	x = ((x >> 1) & 0x55) | ((x & 0x55) << 1);
+	return x;
+}
+
+static void
+scroll_reg_write(ppu *ppu, uint8_t val)
+{
+	/* TODO: unreadable! rewrite */
+	if (ppu->vram_reg.write_flag == 0) {
+		/*
+			NOTE:
+			t: ....... ...ABCDE <- d: ABCDE...
+			x:              FGH <- d: .....FGH
+			w:                  <- 1
+		*/
+		loopy_set_coarse_x(&ppu->vram_reg.tmp_addr, val >> 3);
+		ppu->vram_reg.fine_x_scroll = val & 0x7;
+		loopy_set_write_flag(&ppu->vram_reg);
+	} else {
+		/*
+			NOTE:
+			t: FGH..AB CDE..... <- d: ABCDEFGH
+			w:                  <- 0
+		*/
+		loopy_set_fine_y(&ppu->vram_reg.tmp_addr, val & 0x7);
+		loopy_set_coarse_y(&ppu->vram_reg.tmp_addr, val >> 3);
+		loopy_unset_write_flag(&ppu->vram_reg);
+	}
+}
+
+static uint8_t
+select_priority(uint8_t bg_pixel, uint8_t fg_pixel)
+{
+	return (fg_pixel == 0) ? bg_pixel : fg_pixel;
+	/* TODO: add sprite priority */
+}
+
+static void
+set_pixel(ppu *ppu, int x, int y, uint32_t color)
+{
+	uint8_t r = (uint8_t)(color >> 24);
+	uint8_t g = (uint8_t)(color >> 16);
+	uint8_t b = (uint8_t)(color >> 8);
+	uint8_t a = (uint8_t)color;
+	uint32_t rgba = (a << 24) | (b << 16) | (g << 8) | r;
+
+	ppu->frame_buffer[x + y * 256] = rgba;
+}
+
+static int
+should_reset_oam_addr(ppu *ppu)
+{
+	int is_rendering_scanline = in_range_inc(ppu->scanline, 0, 239) || ppu->scanline == -1;
+	int is_sprite_fetch_cycle = in_range_inc(ppu->cycle, 257, 320);
+	return is_rendering_enabled(ppu->ppu_mask) && is_rendering_scanline && is_sprite_fetch_cycle;
+}
+
+static int
+should_set_sprite_zero_hit(ppu *ppu, int x, uint8_t bg_pixel_addr)
+{
+	int is_bg_transparent = bg_pixel_addr == 0;
+	int has_sprite_zero = ppu->sprite_zero_index >= 0;
+
+	if (is_bg_transparent
+		|| !is_fg_rendering_enabled(ppu->ppu_mask)
+		|| !has_sprite_zero
+		|| !is_sprite_zero_hit_allowed(ppu, x)) {
+		return 0;
+	}
+	return sprite_pixel_color(ppu, ppu->sprite_zero_index, x) != 0;
+}
+
+static int
+should_trigger_nmi_on_enable_write(ppu *ppu, uint8_t new_ctrl)
+{
+	/* NOTE: NMI interrupt should trigger on a 0 -> 1 transition when
+	 * vblank is active.
+	 * See: https://www.nesdev.org/wiki/NMI
+	*/
+	int nmi_was_off = !is_nmi_enabled(ppu->ppu_ctrl);
+	int nmi_is_on = is_nmi_enabled(new_ctrl);
+	return nmi_was_off && nmi_is_on && is_vblank_enabled(ppu->ppu_status);
+}
+
+static int
+should_trigger_nmi_on_vblank_tick(ppu *ppu)
+{
+	int is_first_vblank_scanline = ppu->scanline == 241;
+	int is_nmi_trigger_cycle = ppu->cycle == 2;
+	return is_first_vblank_scanline
+		&& is_nmi_trigger_cycle
+		&& is_nmi_enabled(ppu->ppu_ctrl)
+		&& is_vblank_enabled(ppu->ppu_status);
+}
+
+static void
+sprite_pipeline(ppu *ppu)
+{
+	/* NOTE: sprite evaluation
+	 * See: https://www.nesdev.org/wiki/PPU_sprite_evaluation
+	 * cycle 1-64:      clear sprites                   (use cycle == 1)
+	 * cycle 65-256:    evaluate sprites                (use cycle == 65)
+	 * cycle 257-320:   fetch sprites                   (use cycle == 257)
+	 * cycle 321-340+0: background render pipeline init (use cycle == 321)
+	 */
+	switch (ppu->cycle) {
+	case 1:
+		clear_sprites(ppu);
+		break;
+	case 65:
+		evaluate_sprites(ppu);
+		break;
+	case 257:
+		fetch_sprites(ppu);
+		break;
+	}
+}
+
+static uint8_t
+sprite_pixel_color(ppu *ppu, int i, int x)
+{
+	uint8_t sprite_x = ppu->fetched_sprites[i].x;
+	uint8_t pixel_in_sprite;
+	uint8_t bit_hi, bit_lo;
+
+	if (sprite_x == 0xFF || x < sprite_x || x >= sprite_x + 8) {
+		return 0;
+	}
+
+	pixel_in_sprite = (uint8_t)(x - sprite_x);
+	bit_hi = (ppu->fetched_sprites[i].tile_hi >> pixel_in_sprite) & 0x01;
+	bit_lo = (ppu->fetched_sprites[i].tile_lo >> pixel_in_sprite) & 0x01;
+	return (bit_hi << 1) | bit_lo;
+}
+
+static void
+update_counters(ppu *ppu)
+{
+	ppu->cycle++;
+
+	if (ppu->cycle == 341) {
+		ppu->cycle = 0;
+		ppu->scanline++;
+
+		if (ppu->scanline == 261) {
+			ppu->scanline = -1;
+			ppu->frame++;
+		}
+	}
+}
+
+static void
+update_shift(ppu *ppu)
+{
+	ppu->shift.tile_lo <<= 1;
+	ppu->shift.tile_hi <<= 1;
+	ppu->shift.attr_lo <<= 1;
+	ppu->shift.attr_hi <<= 1;
 }
 
 static void
 update_x_scroll(ppu *ppu)
 {
 	uint16_t coarse_x = loopy_get_coarse_x(ppu->vram_reg.curr_addr);
-
 	if (coarse_x == 31) {
 		loopy_set_coarse_x(&ppu->vram_reg.curr_addr, 0);
 		loopy_toggle_nametable_x(&ppu->vram_reg.curr_addr);
@@ -714,32 +835,80 @@ update_y_scroll(ppu *ppu)
 }
 
 static void
-fetch_tile_id(ppu *ppu)
+vblank_end(ppu *ppu)
 {
-	uint16_t addr = 0x2000 | (ppu->vram_reg.curr_addr.whole & 0x0FFF);
-	ppu->next_tile.tile_id = vram_data_read(ppu, addr);
+	unset_status_vblank_enabled(&ppu->ppu_status);
+}
+
+static void
+vblank_start(ppu *ppu)
+{
+	if (!ppu->suppress_vblank) {
+		set_status_vblank_enabled(&ppu->ppu_status);
+	}
+	ppu->suppress_vblank = 0;
+	ppu->frame_ready_flag = 1;
+}
+
+static void
+vram_addr_increment(ppu *ppu)
+{
+	uint16_t inc_val = is_increment_mode_enabled(ppu->ppu_ctrl) ? 32 : 1;
+	ppu->vram_reg.curr_addr.whole += inc_val;
 }
 
 static uint16_t
-bg_tile_addr(ppu *ppu)
+vram_addr_read(ppu *ppu)
 {
-	uint16_t pattern_table = is_bg_tile_select_mode_enabled(ppu->ppu_ctrl) ? 0x1000 : 0;
-	uint16_t addr = pattern_table + ppu->next_tile.tile_id * 0x10;
-	return addr + loopy_get_fine_y(ppu->vram_reg.curr_addr);
+	uint16_t addr = ppu->vram_reg.curr_addr.whole;
+	vram_addr_increment(ppu);
+	return addr;
+}
+
+static uint8_t
+vram_data_read(ppu *ppu, uint16_t addr)
+{
+	addr %= PPU_ADDR_SPACE_SIZE;
+
+	if (addr < 0x2000) {
+		return bus_cartridge_read(ppu->bus, addr);
+	}
+	if (addr < 0x3F00) {
+		return nametable_read(ppu, addr);
+	}
+	if (addr < 0x4000) {
+		return palette_read(ppu, addr);
+	}
+
+	fprintf(stderr, "invalid vram_data_read: %d\n", addr);
+	exit(1);
 }
 
 static void
-fetch_lo_tile(ppu *ppu)
+vram_data_write(ppu *ppu, uint16_t addr, uint8_t val)
 {
-	uint16_t addr = bg_tile_addr(ppu);
-	ppu->next_tile.tile_lo = vram_data_read(ppu, addr);
+	addr %= PPU_ADDR_SPACE_SIZE;
+
+	if (addr < 0x2000) {
+		bus_cartridge_write(ppu->bus, addr, val);
+	} else if (addr < 0x3F00) {
+		nametable_write(ppu, addr, val);
+	} else if (addr < 0x4000) {
+		palette_write(ppu, addr, val);
+	}
 }
 
 static void
-fetch_hi_tile(ppu *ppu)
+vram_reg_write(ppu *ppu, uint8_t val)
 {
-	uint16_t addr = bg_tile_addr(ppu);
-	ppu->next_tile.tile_hi = vram_data_read(ppu, addr + 8);
+	if (ppu->vram_reg.write_flag == 0) {
+		ppu->vram_reg.tmp_addr.part.hi = val & 0x3F;
+		loopy_set_write_flag(&ppu->vram_reg);
+	} else {
+		ppu->vram_reg.tmp_addr.part.lo = val;
+		ppu->vram_reg.curr_addr = ppu->vram_reg.tmp_addr;
+		loopy_unset_write_flag(&ppu->vram_reg);
+	}
 }
 
 int
@@ -760,134 +929,6 @@ ppu_reset(ppu *ppu, struct bus *bus)
 	ppu->bus = bus;
 }
 
-/* TODO: only for debug */
-static void
-disasm(ppu *ppu)
-{
-	fprintf(stderr, "x: %d. y: %d. ", ppu->cycle, ppu->scanline);
-	fprintf(stderr, "ctrl: %02x. mask: %02x, status: %02x, v: %04x, t: %04x, fx: %d\n",
-		ppu->ppu_ctrl,
-		ppu->ppu_mask,
-		ppu->ppu_status,
-		ppu->vram_reg.curr_addr.whole,
-		ppu->vram_reg.tmp_addr.whole,
-		ppu->vram_reg.fine_x_scroll
-	);
-}
-
-static void
-update_counters(ppu *ppu)
-{
-	ppu->cycle++;
-
-	if (ppu->cycle == 341) {
-		ppu->cycle = 0;
-		ppu->scanline++;
-
-		if (ppu->scanline == 261) {
-			ppu->scanline = -1;
-			ppu->frame++;
-		}
-	}
-}
-
-static void
-sprite_pipeline(ppu *ppu)
-{
-	/* NOTE: sprite evaluation
-	 * See: https://www.nesdev.org/wiki/PPU_sprite_evaluation
-	 * cycle 1-64:      clear sprites                   (use cycle == 1)
-	 * cycle 65-256:    evaluate sprites                (use cycle == 65)
-	 * cycle 257-320:   fetch sprites                   (use cycle == 257)
-	 * cycle 321-340+0: background render pipeline init (use cycle == 321)
-	 */
-	
-	switch (ppu->cycle) {
-	case 1:
-		clear_sprites(ppu);
-		break;
-	case 65:
-		evaluate_sprites(ppu);
-		break;
-	case 257:
-		fetch_sprites(ppu);
-		break;
-	}
-}
-
-static void
-background_pipeline(ppu *ppu, int visible_pixel, int prerender_pixel)
-{
-	int in_fetch_range = visible_pixel || prerender_pixel;
-	int in_shift_range = in_range_inc(ppu->cycle, 2, 257) || in_range_inc(ppu->cycle, 322, 337);
-	int new_pixel_group = (ppu->cycle % 8 == 1);
-
-	if (in_fetch_range) {
-		switch (ppu->cycle % 8) {
-		case 0:
-			update_x_scroll(ppu);
-			break;
-		case 1:
-			fetch_tile_id(ppu);
-			break;
-		case 3:
-			fetch_attr_table(ppu);
-			break;
-		case 5:
-			fetch_lo_tile(ppu);
-			break;
-		case 7:
-			fetch_hi_tile(ppu);
-			break;
-		}
-	}
-
-	if (in_shift_range) {
-		update_shift(ppu);
-		
-		if (new_pixel_group) {
-		  load_next_tile(ppu);
-		}
-	}
-
-	if (ppu->cycle == 257) {
-		/* Copy X: v: ....F.. ...EDCBA = t: ....F.. ...EDCBA */
-		loopy_upd_from_tmp_coarse_x(&ppu->vram_reg);
-		loopy_upd_from_tmp_nametable_x(&ppu->vram_reg);
-	}
-}
-
-static int
-should_trigger_nmi_on_enable_write(ppu *ppu, uint8_t new_ctrl)
-{
-	/* NOTE: NMI interrupt should trigger on a 0 -> 1 transition when
-	 * vblank is active.
-	 * See: https://www.nesdev.org/wiki/NMI
-	*/
-	int nmi_was_off = !is_nmi_enabled(ppu->ppu_ctrl);
-	int nmi_is_on = is_nmi_enabled(new_ctrl);
-	return nmi_was_off && nmi_is_on && is_vblank_enabled(ppu->ppu_status);
-}
-
-static int
-should_trigger_nmi_on_vblank_tick(ppu *ppu)
-{
-	int is_first_vblank_scanline = ppu->scanline == 241;
-	int is_nmi_trigger_cycle = ppu->cycle == 2;
-	return is_first_vblank_scanline
-		&& is_nmi_trigger_cycle
-		&& is_nmi_enabled(ppu->ppu_ctrl)
-		&& is_vblank_enabled(ppu->ppu_status);
-}
-
-static int
-should_reset_oam_addr(ppu *ppu)
-{
-	int is_rendering_scanline = in_range_inc(ppu->scanline, 0, 239) || ppu->scanline == -1;
-	int is_sprite_fetch_cycle = in_range_inc(ppu->cycle, 257, 320);
-	return is_rendering_enabled(ppu->ppu_mask) && is_rendering_scanline && is_sprite_fetch_cycle;
-}
-
 void
 ppu_tick(ppu *ppu)
 {
@@ -896,7 +937,6 @@ ppu_tick(ppu *ppu)
 	int enter_vblank, exit_vblank;
 	int rendering_enabled;
 
-	//disasm(ppu);
 	update_counters(ppu);
 
 	/* See: https://www.nesdev.org/wiki/PPU_rendering */
@@ -1007,6 +1047,4 @@ ppu_write(ppu *ppu, uint16_t addr, uint8_t val)
 		oam_dma_write(ppu, val);
 		break;
 	}
-
-	/* TODO: handle addr >= VRAM_SIZE ? */
 }
