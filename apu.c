@@ -433,13 +433,13 @@ noise_tick(apu_noise *noise)
 
 	tap = noise->mode ? 6 : 1;
 	feedback = (noise->lfsr ^ (noise->lfsr >> tap)) & 1;
-	noise->lfsr = (noise->lfsr >> 1) | (feedback << 14);
+	noise->lfsr = (uint16_t)((noise->lfsr >> 1) | (feedback << 14));
 }
 
 static void
 period_write_hi(uint16_t *period, uint8_t val)
 {
-	*period = (*period & 0x00FF) | (val & 0x07) << 8;
+	*period = (uint16_t)((*period & 0x00FF) | (val & 0x07) << 8);
 }
 
 static void
