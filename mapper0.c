@@ -26,7 +26,7 @@ mapper0_init(mapper_nrom *m, uint8_t *prg, uint8_t *chr, uint8_t *prg_ram,
 uint8_t
 mapper0_read(const mapper_nrom *m, uint16_t addr)
 {
-	if (addr <= 0x2000) {
+	if (addr < 0x2000) {
 		return m->chr[addr];
 	}
 	if (addr >= 0x6000 && addr < 0x8000) {
