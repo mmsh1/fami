@@ -8,7 +8,7 @@ enum { CPU_FREQ = 1789773 };
 static const double dc_blocker_coefficient = 0.995;
 static const double lowpass_coefficient = 0.84;
 
-static uint8_t
+static const uint8_t
 length_table[32] = {
 	10, 254, 20, 2, 40, 4, 80, 6,
 	160, 8, 60, 10, 14, 12, 26, 14,
@@ -95,7 +95,7 @@ apu_mix(apu *apu)
 		tnd_level = mix_tnd_channels(triangle, noise, dmc);
 	}
 
-	return (int16_t)((pulse_level + tnd_level) * 32767.0);
+	return clamp_sample((pulse_level + tnd_level) * 32767.0);
 }
 
 static void
