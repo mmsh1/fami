@@ -19,8 +19,13 @@ enum {
 };
 
 enum {
+	NAMETABLE_REGION_SIZE = 0x1000,
+	NAMETABLE_SIZE = 0x400,
+	NAMETABLE_COUNT = 4
+};
+
+enum {
 	PALETTE_START = 0x3F00,
-	NAMETABLE_SIZE = 0x1000,
 	PPU_ADDR_SPACE_SIZE = 0x4000
 };
 
@@ -499,22 +504,33 @@ static uint16_t
 mirror_nametable_addr(ppu *ppu, uint16_t addr)
 {
 	mirroring_type mt = bus_cartridge_get_mirroring(ppu->bus);
+	uint16_t nametable_index = (addr / NAMETABLE_SIZE) % NAMETABLE_COUNT;
+	uint16_t offset = addr % NAMETABLE_SIZE;
+	uint16_t vram_index;
+
 	switch (mt) {
 	case HORIZONTAL_MIRRORING:
-		addr = ((addr / 2) & 0x400) + (addr % 0x400);
+		vram_index = nametable_index / 2;
 		break;
 	case VERTICAL_MIRRORING:
-		addr %= 0x800;
+		vram_index = nametable_index % 2;
 		break;
 	case SINGLE_SCREEN_A:
+		vram_index = 0;
+		break;
 	case SINGLE_SCREEN_B:
+		vram_index = 1;
+		break;
 	case FOUR_SCREEN:
-	case INVALID_MIRRORING: // TODO:
+		vram_index = nametable_index;
+		break;
+	case INVALID_MIRRORING:
 	default:
-		addr -= 0x2000;
+		vram_index = 0;
+		break;
 	}
 
-	return addr;
+	return vram_index * NAMETABLE_SIZE + offset;
 }
 
 static uint8_t
@@ -593,7 +609,7 @@ ppudata_read(ppu *ppu)
 		return val;
 	}
 
-	ppu->read_buffer = vram_data_read(ppu, addr - NAMETABLE_SIZE);
+	ppu->read_buffer = vram_data_read(ppu, addr - NAMETABLE_REGION_SIZE);
 	return vram_data_read(ppu, addr);
 }
 
