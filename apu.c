@@ -604,10 +604,10 @@ apu_reset(apu *apu, struct bus *bus)
 {
 	apu->bus = bus;
 
-	apu->pulse[0].length.enabled = 1;
-	apu->pulse[1].length.enabled = 1;
-	apu->triangle.length.enabled = 1;
-	apu->noise.length.enabled = 1;
+	apu->pulse[0].length.enabled = 0;
+	apu->pulse[1].length.enabled = 0;
+	apu->triangle.length.enabled = 0;
+	apu->noise.length.enabled = 0;
 
 	apu->noise.period = noise_period_table[0];
 	apu->noise.lfsr = 1;
