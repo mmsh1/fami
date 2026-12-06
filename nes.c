@@ -33,7 +33,7 @@ nes_loadrom(nes *n, const char *path)
 	n->rom = cartridge_create(path);
 	if (n->rom.invalid) {
 		fprintf(stderr, "ERROR: INVALID CARTRIDGE!\n");
-		return -1;
+		return 1;
 	}
 	return 0;
 }
