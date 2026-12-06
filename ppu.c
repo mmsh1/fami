@@ -100,7 +100,7 @@ static void fetch_sprites(ppu *);
 static void fetch_tile_id(ppu *);
 static uint16_t get_attr_byte_addr(address);
 static uint8_t get_bg_pixel_addr(ppu *);
-static uint8_t get_fg_pixel_addr(ppu *);
+static uint8_t get_fg_pixel_addr(ppu *, uint8_t);
 static uint16_t get_sprite_addr(ppu *, sprite);
 static int is_sprite_zero_hit_allowed(ppu *, int);
 static void load_next_tile(ppu *);
@@ -116,7 +116,6 @@ static uint8_t ppustatus_read(ppu *);
 static void render_pixel(ppu *);
 static uint8_t reverse_bits(uint8_t);
 static void scroll_reg_write(ppu *, uint8_t);
-static uint8_t select_priority(uint8_t, uint8_t);
 static void set_pixel(ppu *, int, int, uint32_t);
 static int should_reset_oam_addr(ppu *);
 static int should_set_sprite_zero_hit(ppu *, int, uint8_t);
@@ -422,9 +421,9 @@ get_bg_pixel_addr(ppu *ppu)
 }
 
 static uint8_t
-get_fg_pixel_addr(ppu *ppu)
+get_fg_pixel_addr(ppu *ppu, uint8_t bg_pixel_addr)
 {
-	uint8_t color;
+	uint8_t color, attributes;
 	uint16_t palette;
 	int x = ppu->cycle - 1;
 	int i;
@@ -437,6 +436,11 @@ get_fg_pixel_addr(ppu *ppu)
 		color = sprite_pixel_color(ppu, i, x);
 		if (color == 0) {
 			continue;
+		}
+
+		attributes = ppu->fetched_sprites[i].attributes;
+		if (bg_pixel_addr != 0 && (attributes & SPRITE_ATTR_PRIORITY) != 0) {
+			return 0;
 		}
 
 		palette = 4 + get_sprite_palette(ppu->fetched_sprites[i].attributes);
@@ -617,13 +621,13 @@ render_pixel(ppu *ppu)
 	int y = ppu->scanline;
 
 	uint8_t bg_pixel_addr = is_bg_rendering_enabled(ppu->ppu_mask) ? get_bg_pixel_addr(ppu) : 0;
-	uint8_t fg_pixel_addr = is_fg_rendering_enabled(ppu->ppu_mask) ? get_fg_pixel_addr(ppu) : 0;
+	uint8_t fg_pixel_addr = is_fg_rendering_enabled(ppu->ppu_mask) ? get_fg_pixel_addr(ppu, bg_pixel_addr) : 0;
 
 	if (should_set_sprite_zero_hit(ppu, x, bg_pixel_addr)) {
 		set_status_sprite_zero_hit(&ppu->ppu_status);
 	}
 
-	uint16_t pixel_addr = 0x3F00 + select_priority(bg_pixel_addr, fg_pixel_addr);
+	uint16_t pixel_addr = 0x3F00 + (fg_pixel_addr ? fg_pixel_addr : bg_pixel_addr);
 	uint16_t color_idx = vram_data_read(ppu, pixel_addr);
 	uint32_t color = nes_palette_to_rgb(color_idx);
 
@@ -663,13 +667,6 @@ scroll_reg_write(ppu *ppu, uint8_t val)
 		loopy_set_coarse_y(&ppu->vram_reg.tmp_addr, val >> 3);
 		loopy_unset_write_flag(&ppu->vram_reg);
 	}
-}
-
-static uint8_t
-select_priority(uint8_t bg_pixel, uint8_t fg_pixel)
-{
-	return (fg_pixel == 0) ? bg_pixel : fg_pixel;
-	/* TODO: add sprite priority */
 }
 
 static void
