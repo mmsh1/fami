@@ -11,6 +11,7 @@ enum {
 	PRG_ROM_BANK_SIZE = 0x4000,
 	CHR_ROM_BANK_SIZE = 0x2000,
 	CHR_RAM_BANK_SIZE = 0x2000,
+	TRAINER_SIZE = 512
 };
 
 enum {
@@ -22,6 +23,9 @@ enum {
 	MAPPER_AXROM = 7,
 	MAPPER_MMC2 = 9
 };
+
+static inline int has_trainer(uint8_t flags6) { return flags6 & TRAINER_MASK; }
+static inline int skip_trainer(FILE *rom)     { return fseek(rom, TRAINER_SIZE, SEEK_CUR); }
 
 static inline mirroring_type
 get_mirroring_type(uint8_t flags6)
@@ -39,8 +43,8 @@ static int
 apply_header(cartridge *c, struct ines_header *header)
 {
 	c->mirroring = get_mirroring_type(header->flags6);
-	if (c->mirroring == INVALID_MIRRORING) {
-		return -1;
+	if (c->mirroring == INVALID_MIRRORING || c->mirroring == FOUR_SCREEN) {
+		return 1;
 	}
 	c->prg_size = header->prg_rom_size;
 	c->chr_size = header->chr_rom_size;
@@ -60,7 +64,7 @@ init_mapper(cartridge *c)
 		return 0;
 	default:
 		fprintf(stderr, "ERROR: UNSUPPORTED MAPPER: %d\n", c->mapper_id);
-		return -1;
+		return 1;
 	}
 }
 
@@ -90,16 +94,23 @@ load_payload(FILE *rom, cartridge *c, const struct ines_header *h)
 	uint64_t prg_bytes = (uint64_t)h->prg_rom_size * PRG_ROM_BANK_SIZE;
 	uint64_t chr_bytes = h->chr_rom_size ? (uint64_t)h->chr_rom_size * CHR_ROM_BANK_SIZE : CHR_RAM_BANK_SIZE;
 
+	if (has_trainer(h->flags6)) {
+		if (skip_trainer(rom) != 0) {
+			fprintf(stderr, "ERROR: TRAINER SKIP FAILED!\n");
+			return 1;
+		}
+	}
+
 	c->prg = load_block_from_file(rom, prg_bytes);
 	if (c->prg == NULL) {
 		fprintf(stderr, "ERROR: PRG ALLOCATION FAILED!\n");
-		return -1;
+		return 1;
 	}
 
 	c->prg_ram = load_block(0x2000);
 	if (c->prg_ram == NULL) {
 		fprintf(stderr, "ERROR: PRG_RAM ALLOCATION FAILED!\n");
-		return -1;
+		return 1;
 	}
 
 	if (h->chr_rom_size != 0) {
@@ -110,7 +121,7 @@ load_payload(FILE *rom, cartridge *c, const struct ines_header *h)
 
 	if (c->chr == NULL) {
 		fprintf(stderr, "ERROR: CHR ALLOCATION FAILED!\n");
-		return -1;
+		return 1;
 	}
 
 	return 0;
@@ -120,10 +131,10 @@ static int
 read_ines_header(FILE *rom, struct ines_header *header)
 {
 	if (fread(header, 1, sizeof(*header), rom) != sizeof(*header)) {
-		return -1;
+		return 1;
 	}
 	if (!is_valid_ines_tag(header->magic)) {
-		return -1;
+		return 1;
 	}
 	return 0;
 }
