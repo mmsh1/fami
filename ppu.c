@@ -124,6 +124,7 @@ static void scroll_reg_write(ppu *, uint8_t);
 static void set_pixel(ppu *, int, int, uint32_t);
 static int should_reset_oam_addr(ppu *);
 static int should_set_sprite_zero_hit(ppu *, int, uint8_t);
+static int should_skip_odd_frame_cycle(ppu *);
 static int should_trigger_nmi_on_enable_write(ppu *, uint8_t);
 static int should_trigger_nmi_on_vblank_tick(ppu *);
 static void sprite_pipeline(ppu *);
@@ -721,6 +722,18 @@ should_set_sprite_zero_hit(ppu *ppu, int x, uint8_t bg_pixel_addr)
 }
 
 static int
+should_skip_odd_frame_cycle(ppu *ppu)
+{
+	int is_prerender_scanline = ppu->scanline == -1;
+	int is_before_skipped_cycle = ppu->cycle == 339;
+	int is_odd_frame = ppu->frame % 2;
+	return is_rendering_enabled(ppu->ppu_mask)
+		&& is_prerender_scanline
+		&& is_before_skipped_cycle
+		&& is_odd_frame;
+}
+
+static int
 should_trigger_nmi_on_enable_write(ppu *ppu, uint8_t new_ctrl)
 {
 	/* NOTE: NMI interrupt should trigger on a 0 -> 1 transition when
@@ -786,6 +799,12 @@ sprite_pixel_color(ppu *ppu, int i, int x)
 static void
 update_counters(ppu *ppu)
 {
+	if (should_skip_odd_frame_cycle(ppu)) {
+		ppu->cycle = 0;
+		ppu->scanline = 0;
+		return;
+	}
+
 	ppu->cycle++;
 
 	if (ppu->cycle == 341) {
