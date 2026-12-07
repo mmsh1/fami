@@ -16,7 +16,7 @@ void bus_apu_tick(bus *b)  { apu_tick(b->apu); }
 
 uint8_t bus_cartridge_get_mirroring(bus *b)                  { return cartridge_get_mirroring(b->rom); }
 uint8_t bus_cartridge_read(bus *b, uint16_t addr)            { return cartridge_read(b->rom, addr); }
-void bus_cartridge_write(bus *b, uint16_t addr, uint8_t val) { cartridge_write(b->rom, addr, val); }
+void bus_cartridge_write(bus *b, uint16_t addr, uint8_t val) { cartridge_write(b->rom, addr, val, bus_cpu_get_total_cycles(b)); }
 
 uint64_t bus_cpu_get_total_cycles(bus *b)              { return cpu_get_total_cycles(b->cpu); }
 void bus_cpu_reset(bus *b)                             { cpu_reset(b->cpu, b); }
@@ -56,5 +56,5 @@ bus_write(bus *b, uint16_t addr, uint8_t val)
 	else if (addr == 0x4015) { apu_write(b->apu, addr, val); }
 	else if (addr == 0x4016) { controller_write(b->controller, val); }
 	else if (addr == 0x4017) { apu_write(b->apu, addr, val); }
-	else if (addr >= 0x6000) { cartridge_write(b->rom, addr, val); }
+	else if (addr >= 0x6000) { cartridge_write(b->rom, addr, val, bus_cpu_get_total_cycles(b)); }
 }

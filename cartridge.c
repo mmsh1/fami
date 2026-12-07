@@ -209,14 +209,14 @@ cartridge_read(const cartridge *c, uint16_t addr)
 }
 
 void
-cartridge_write(cartridge *c, uint16_t addr, uint8_t val)
+cartridge_write(cartridge *c, uint16_t addr, uint8_t val, uint64_t cycle)
 {
 	switch (c->mapper_id) {
 	case MAPPER_NROM:
 		mapper0_write(&c->mapper_state.m0, addr, val);
 		break;
 	case MAPPER_MMC1:
-		mapper1_write(&c->mapper_state.m1, addr, val);
+		mapper1_write(&c->mapper_state.m1, addr, val, cycle);
 		break;
 	case MAPPER_UXROM:
 	case MAPPER_CNROM:

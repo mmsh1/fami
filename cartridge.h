@@ -32,6 +32,6 @@ cartridge cartridge_create(const char *);
 void cartridge_free(cartridge *);
 mirroring_type cartridge_get_mirroring(const cartridge *);
 uint8_t cartridge_read(const cartridge *, uint16_t);
-void cartridge_write(cartridge *, uint16_t, uint8_t);
+void cartridge_write(cartridge *, uint16_t, uint8_t, uint64_t);
 
 #endif /* NES_CARTRIDGE_H */
