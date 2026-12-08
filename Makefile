@@ -14,7 +14,7 @@ options:
 	$(CC) -c $(CFLAGS) $<
 
 fami: apu.o audio.o bus.o cartridge.o controller.o cpu.o gfx.o ines.o \
-	mapper0.o mapper1.o nes.o ppu.o
+	mapper0.o mapper1.o mapper2.o nes.o ppu.o
 	$(CC) -o $@ $^ $(LIBS) -fsanitize=address -fsanitize=undefined
 
 clean:
