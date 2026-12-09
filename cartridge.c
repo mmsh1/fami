@@ -7,6 +7,7 @@
 #include "mapper0.h"
 #include "mapper1.h"
 #include "mapper2.h"
+#include "mapper3.h"
 
 enum {
 	PRG_ROM_BANK_SIZE = 0x4000,
@@ -65,6 +66,9 @@ init_mapper(cartridge *c)
 		return 0;
 	case MAPPER_UXROM:
 		mapper2_init(&c->mapper_state.m2, c->prg, c->chr, c->prg_ram, c->prg_size, c->chr_size);
+		return 0;
+	case MAPPER_CNROM:
+		mapper3_init(&c->mapper_state.m3, c->prg, c->chr, c->prg_ram, c->prg_size, c->chr_size);
 		return 0;
 	default:
 		fprintf(stderr, "ERROR: UNSUPPORTED MAPPER: %d\n", c->mapper_id);
@@ -204,6 +208,7 @@ cartridge_read(const cartridge *c, uint16_t addr)
 	case MAPPER_UXROM:
 		return mapper2_read(&c->mapper_state.m2, addr);
 	case MAPPER_CNROM:
+		return mapper3_read(&c->mapper_state.m3, addr);
 	case MAPPER_MMC3:
 	case MAPPER_AXROM:
 	case MAPPER_MMC2:
@@ -227,6 +232,8 @@ cartridge_write(cartridge *c, uint16_t addr, uint8_t val, uint64_t cycle)
 		mapper2_write(&c->mapper_state.m2, addr, val);
 		break;
 	case MAPPER_CNROM:
+		mapper3_write(&c->mapper_state.m3, addr, val);
+		break;
 	case MAPPER_MMC3:
 	case MAPPER_AXROM:
 	case MAPPER_MMC2:

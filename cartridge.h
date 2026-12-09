@@ -7,6 +7,7 @@
 #include "mapper0.h"
 #include "mapper1.h"
 #include "mapper2.h"
+#include "mapper3.h"
 
 typedef struct {
 	uint8_t *prg; /* code section */
@@ -22,7 +23,7 @@ typedef struct {
 		mapper_nrom m0;
 		mapper_mmc1 m1;
 		mapper_uxrom m2;
-		//mapper_cnrom m3;
+		mapper_cnrom m3;
 		//mapper_mmc3 m4;
 		//mapper_axrom m5;
 		//mapper_mmc2 m6;
