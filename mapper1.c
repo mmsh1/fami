@@ -151,7 +151,7 @@ prg_write(mapper_mmc1 *m, uint16_t addr, uint8_t val, uint64_t cycle)
 	}
 
 	m->shift >>= 1;
-	m->shift |= ((val & 0x1) << 4);
+	m->shift |= (uint8_t)((val & 0x1) << 4);
 	m->load_count++;
 
 	if (m->load_count == 5) {
