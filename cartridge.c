@@ -18,7 +18,7 @@ enum {
 
 enum {
 	MAPPER_NROM = 0,
-	MAPPER_MMC1 = 1,
+	MAPPER_SXROM = 1,
 	MAPPER_UXROM = 2,
 	MAPPER_CNROM = 3,
 	MAPPER_MMC3 = 4,
@@ -61,7 +61,7 @@ init_mapper(cartridge *c)
 	case MAPPER_NROM:
 		mapper0_init(&c->mapper_state.m0, c->prg, c->chr, c->prg_ram, c->prg_size, c->chr_size);
 		return 0;
-	case MAPPER_MMC1:
+	case MAPPER_SXROM:
 		mapper1_init(&c->mapper_state.m1, c->prg, c->chr, c->prg_ram, c->prg_size, c->chr_size);
 		return 0;
 	case MAPPER_UXROM:
@@ -191,7 +191,7 @@ done:
 mirroring_type
 cartridge_get_mirroring(const cartridge *c)
 {
-	if (c->mapper_id == MAPPER_MMC1) {
+	if (c->mapper_id == MAPPER_SXROM) {
 		return mapper1_get_mirroring(&c->mapper_state.m1);
 	}
 	return c->mirroring;
@@ -203,7 +203,7 @@ cartridge_read(const cartridge *c, uint16_t addr)
 	switch (c->mapper_id) {
 	case MAPPER_NROM:
 		return mapper0_read(&c->mapper_state.m0, addr);
-	case MAPPER_MMC1:
+	case MAPPER_SXROM:
 		return mapper1_read(&c->mapper_state.m1, addr);
 	case MAPPER_UXROM:
 		return mapper2_read(&c->mapper_state.m2, addr);
@@ -225,7 +225,7 @@ cartridge_write(cartridge *c, uint16_t addr, uint8_t val, uint64_t cycle)
 	case MAPPER_NROM:
 		mapper0_write(&c->mapper_state.m0, addr, val);
 		break;
-	case MAPPER_MMC1:
+	case MAPPER_SXROM:
 		mapper1_write(&c->mapper_state.m1, addr, val, cycle);
 		break;
 	case MAPPER_UXROM:

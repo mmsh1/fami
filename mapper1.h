@@ -19,11 +19,11 @@ typedef struct {
 
 	uint64_t last_write_cycle;
 	uint8_t last_write_valid;
-} mapper_mmc1;
+} mapper_sxrom;
 
-uint8_t mapper1_get_mirroring(const mapper_mmc1 *);
-void mapper1_init(mapper_mmc1 *, uint8_t *, uint8_t *, uint8_t *, uint8_t, uint8_t);
-uint8_t mapper1_read(const mapper_mmc1 *, uint16_t);
-void mapper1_write(mapper_mmc1 *, uint16_t, uint8_t, uint64_t);
+uint8_t mapper1_get_mirroring(const mapper_sxrom *);
+void mapper1_init(mapper_sxrom *, uint8_t *, uint8_t *, uint8_t *, uint8_t, uint8_t);
+uint8_t mapper1_read(const mapper_sxrom *, uint16_t);
+void mapper1_write(mapper_sxrom *, uint16_t, uint8_t, uint64_t);
 
 #endif /* NES_MAPPER1_H */

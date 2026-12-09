@@ -21,7 +21,7 @@ typedef struct {
 	
 	union {
 		mapper_nrom m0;
-		mapper_mmc1 m1;
+		mapper_sxrom m1;
 		mapper_uxrom m2;
 		mapper_cnrom m3;
 		//mapper_mmc3 m4;

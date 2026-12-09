@@ -9,16 +9,16 @@ enum {
 	SHIFT_RESET = 0x10
 };
 
-static uint8_t chr_read(const mapper_mmc1 *, uint16_t);
-static void chr_write(mapper_mmc1 *, uint16_t, uint8_t);
-static uint8_t get_chr_bank(const mapper_mmc1 *, uint16_t);
-static uint8_t get_prg_bank(const mapper_mmc1 *, uint16_t);
-static int prg_ram_enabled(const mapper_mmc1 *);
-static uint8_t prg_ram_read(const mapper_mmc1 *, uint16_t);
-static void prg_ram_write(mapper_mmc1 *, uint16_t, uint8_t);
-static uint8_t prg_read(const mapper_mmc1 *, uint16_t);
-static void prg_write(mapper_mmc1 *, uint16_t, uint8_t, uint64_t);
-static void write_reg(mapper_mmc1 *, uint16_t, uint8_t);
+static uint8_t chr_read(const mapper_sxrom *, uint16_t);
+static void chr_write(mapper_sxrom *, uint16_t, uint8_t);
+static uint8_t get_chr_bank(const mapper_sxrom *, uint16_t);
+static uint8_t get_prg_bank(const mapper_sxrom *, uint16_t);
+static int prg_ram_enabled(const mapper_sxrom *);
+static uint8_t prg_ram_read(const mapper_sxrom *, uint16_t);
+static void prg_ram_write(mapper_sxrom *, uint16_t, uint8_t);
+static uint8_t prg_read(const mapper_sxrom *, uint16_t);
+static void prg_write(mapper_sxrom *, uint16_t, uint8_t, uint64_t);
+static void write_reg(mapper_sxrom *, uint16_t, uint8_t);
 
 static inline uint32_t chr_offset(uint8_t bank) { return bank * CHR_BANK_SIZE; }
 static inline uint32_t prg_offset(uint8_t bank) { return bank * PRG_BANK_SIZE; }
@@ -26,10 +26,10 @@ static inline uint32_t prg_offset(uint8_t bank) { return bank * PRG_BANK_SIZE; }
 static inline int get_chr_mode(uint8_t ctrl) { return (ctrl >> 4) & 0x01; }
 static inline int get_prg_mode(uint8_t ctrl) { return (ctrl >> 2) & 0x03; }
 
-static inline int has_chr_ram(const mapper_mmc1 *m) { return m->chr_size == 0; }
+static inline int has_chr_ram(const mapper_sxrom *m) { return m->chr_size == 0; }
 
 static uint8_t
-chr_read(const mapper_mmc1 *m, uint16_t addr)
+chr_read(const mapper_sxrom *m, uint16_t addr)
 {
 	uint8_t bank = get_chr_bank(m, addr);
 	uint8_t bank_count = has_chr_ram(m) ? 2 : m->chr_size * 2;
@@ -43,7 +43,7 @@ chr_read(const mapper_mmc1 *m, uint16_t addr)
 }
 
 static void
-chr_write(mapper_mmc1 *m, uint16_t addr, uint8_t val)
+chr_write(mapper_sxrom *m, uint16_t addr, uint8_t val)
 {
 	uint8_t bank;
 	uint8_t bank_count;
@@ -65,7 +65,7 @@ chr_write(mapper_mmc1 *m, uint16_t addr, uint8_t val)
 }
 
 static uint8_t
-get_chr_bank(const mapper_mmc1 *m, uint16_t addr)
+get_chr_bank(const mapper_sxrom *m, uint16_t addr)
 {
 	uint8_t is_high_window = addr >= CHR_BANK_SIZE;
 	int mode = get_chr_mode(m->control);
@@ -77,7 +77,7 @@ get_chr_bank(const mapper_mmc1 *m, uint16_t addr)
 }
 
 static uint8_t
-get_prg_bank(const mapper_mmc1 *m, uint16_t addr)
+get_prg_bank(const mapper_sxrom *m, uint16_t addr)
 {
 	uint8_t is_high_window = addr >= 0xC000;
 	int mode = get_prg_mode(m->control);
@@ -95,13 +95,13 @@ get_prg_bank(const mapper_mmc1 *m, uint16_t addr)
 }
 
 static int
-prg_ram_enabled(const mapper_mmc1 *m)
+prg_ram_enabled(const mapper_sxrom *m)
 {
 	return (m->prg_bank & 0x10) == 0;
 }
 
 static uint8_t
-prg_ram_read(const mapper_mmc1 *m, uint16_t addr)
+prg_ram_read(const mapper_sxrom *m, uint16_t addr)
 {
 	if (!prg_ram_enabled(m)) {
 		return 0;
@@ -110,7 +110,7 @@ prg_ram_read(const mapper_mmc1 *m, uint16_t addr)
 }
 
 static void
-prg_ram_write(mapper_mmc1 *m, uint16_t addr, uint8_t val)
+prg_ram_write(mapper_sxrom *m, uint16_t addr, uint8_t val)
 {
 	if (!prg_ram_enabled(m)) {
 		return;
@@ -119,7 +119,7 @@ prg_ram_write(mapper_mmc1 *m, uint16_t addr, uint8_t val)
 }
 
 static uint8_t
-prg_read(const mapper_mmc1 *m, uint16_t addr)
+prg_read(const mapper_sxrom *m, uint16_t addr)
 {
 	uint8_t bank = get_prg_bank(m, addr);
 	bank %= m->prg_size;
@@ -131,7 +131,7 @@ prg_read(const mapper_mmc1 *m, uint16_t addr)
 }
 
 static void
-prg_write(mapper_mmc1 *m, uint16_t addr, uint8_t val, uint64_t cycle)
+prg_write(mapper_sxrom *m, uint16_t addr, uint8_t val, uint64_t cycle)
 {
 	int is_same_cycle = m->last_write_valid && (cycle == m->last_write_cycle);
 	int is_next_cycle = m->last_write_valid && (cycle == m->last_write_cycle + 1);
@@ -162,7 +162,7 @@ prg_write(mapper_mmc1 *m, uint16_t addr, uint8_t val, uint64_t cycle)
 }
 
 static void
-write_reg(mapper_mmc1 *m, uint16_t addr, uint8_t val)
+write_reg(mapper_sxrom *m, uint16_t addr, uint8_t val)
 {
 	if (addr <= 0x9FFF) {
 		m->control = val;
@@ -176,7 +176,7 @@ write_reg(mapper_mmc1 *m, uint16_t addr, uint8_t val)
 }
 
 uint8_t
-mapper1_get_mirroring(const mapper_mmc1 *m)
+mapper1_get_mirroring(const mapper_sxrom *m)
 {
 	uint8_t mode = m->control & 0x03;
 	switch (mode) {
@@ -194,7 +194,7 @@ mapper1_get_mirroring(const mapper_mmc1 *m)
 }
 
 void
-mapper1_init(mapper_mmc1 *m, uint8_t *prg, uint8_t *chr, uint8_t *prg_ram,
+mapper1_init(mapper_sxrom *m, uint8_t *prg, uint8_t *chr, uint8_t *prg_ram,
 	uint8_t prg_size, uint8_t chr_size)
 {
 	m->prg = prg;
@@ -215,7 +215,7 @@ mapper1_init(mapper_mmc1 *m, uint8_t *prg, uint8_t *chr, uint8_t *prg_ram,
 }
 
 uint8_t
-mapper1_read(const mapper_mmc1 *m, uint16_t addr)
+mapper1_read(const mapper_sxrom *m, uint16_t addr)
 {
 	if (addr < 0x2000) {
 		return chr_read(m, addr);
@@ -230,7 +230,7 @@ mapper1_read(const mapper_mmc1 *m, uint16_t addr)
 }
 
 void
-mapper1_write(mapper_mmc1 *m, uint16_t addr, uint8_t val, uint64_t cycle)
+mapper1_write(mapper_sxrom *m, uint16_t addr, uint8_t val, uint64_t cycle)
 {
 	if (addr < 0x2000) {
 		chr_write(m, addr, val);
