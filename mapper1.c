@@ -71,9 +71,9 @@ get_chr_bank(const mapper_sxrom *m, uint16_t addr)
 	int mode = get_chr_mode(m->control);
 
 	if (mode == 0) {
-		return (m->chr_bank0 & 0x1E) + is_high_window;
+		return (m->chr_bank[0] & 0x1E) + is_high_window;
 	}
-	return is_high_window ? m->chr_bank1 : m->chr_bank0;
+	return is_high_window ? m->chr_bank[1] : m->chr_bank[0];
 }
 
 static uint8_t
@@ -167,9 +167,9 @@ write_reg(mapper_sxrom *m, uint16_t addr, uint8_t val)
 	if (addr <= 0x9FFF) {
 		m->control = val;
 	} else if (addr >= 0xA000 && addr <= 0xBFFF) {
-		m->chr_bank0 = val;
+		m->chr_bank[0] = val;
 	} else if (addr >= 0xC000 && addr <= 0xDFFF) {
-		m->chr_bank1 = val;
+		m->chr_bank[1] = val;
 	} else {
 		m->prg_bank = val;
 	}
@@ -206,8 +206,8 @@ mapper1_init(mapper_sxrom *m, uint8_t *prg, uint8_t *chr, uint8_t *prg_ram,
 	m->control = 0x0C;
 	m->load_count = 0;
 	m->shift = SHIFT_RESET;
-	m->chr_bank0 = 0;
-	m->chr_bank1 = 0;
+	m->chr_bank[0] = 0;
+	m->chr_bank[1] = 0;
 	m->prg_bank = 0;
 
 	m->last_write_cycle = 0;

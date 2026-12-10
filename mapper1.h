@@ -13,9 +13,8 @@ typedef struct {
 	uint8_t control;
 	uint8_t load_count;
 	uint8_t shift;
-	uint8_t chr_bank0; /* 4KB bank */
-	uint8_t chr_bank1; /* 4KB bank */
-	uint8_t prg_bank;  /* 16KB bank */
+	uint8_t chr_bank[2]; /* 4KB bank */
+	uint8_t prg_bank;    /* 16KB bank */
 
 	uint64_t last_write_cycle;
 	uint8_t last_write_valid;
