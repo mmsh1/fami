@@ -203,6 +203,13 @@ static inline void loopy_toggle_nametable_y(address *reg) { reg->whole ^= NAMETA
 static inline int is_palette_addr(uint16_t addr)              { return (addr % 0x4000) >= PALETTE_START; }
 static inline uint32_t nes_palette_to_rgb(uint16_t color_idx) { return ppu_colors[color_idx & 0x3F]; }
 
+static inline uint32_t compose_rgba(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+	return ((uint32_t)a << 24)
+		| ((uint32_t)b << 16)
+		| ((uint32_t)g << 8)
+		| (uint32_t)r;
+}
+
 static void
 background_pipeline(ppu *ppu, int visible_pixel, int prerender_pixel)
 {
@@ -693,9 +700,7 @@ set_pixel(ppu *ppu, int x, int y, uint32_t color)
 	uint8_t g = (uint8_t)(color >> 16);
 	uint8_t b = (uint8_t)(color >> 8);
 	uint8_t a = (uint8_t)color;
-	uint32_t rgba = (a << 24) | (b << 16) | (g << 8) | r;
-
-	ppu->frame_buffer[x + y * 256] = rgba;
+	ppu->frame_buffer[x + y * 256] = compose_rgba(r, g, b, a);
 }
 
 static int
