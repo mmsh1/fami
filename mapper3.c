@@ -46,12 +46,10 @@ select_chr_bank(mapper_cnrom *m, uint8_t val)
 }
 
 void
-mapper3_init(mapper_cnrom *m, uint8_t *prg, uint8_t *chr, uint8_t *prg_ram,
-	uint8_t prg_size, uint8_t chr_size)
+mapper3_init(mapper_cnrom *m, uint8_t *prg, uint8_t *chr, uint8_t prg_size, uint8_t chr_size)
 {
 	m->prg = prg;
 	m->chr = chr;
-	m->prg_ram = prg_ram;
 	m->prg_size = prg_size;
 	m->chr_size = chr_size;
 	m->chr_bank = 0;
