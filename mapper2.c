@@ -57,12 +57,10 @@ prg_write(mapper_uxrom *m, uint8_t val)
 }
 
 void
-mapper2_init(mapper_uxrom *m, uint8_t *prg, uint8_t *chr, uint8_t *prg_ram,
-	uint8_t prg_size, uint8_t chr_size)
+mapper2_init(mapper_uxrom *m, uint8_t *prg, uint8_t *chr, uint8_t prg_size, uint8_t chr_size)
 {
 	m->prg = prg;
 	m->chr = chr;
-	m->prg_ram = prg_ram;
 	m->prg_size = prg_size;
 	m->chr_size = chr_size;
 	m->prg_bank = 0;
