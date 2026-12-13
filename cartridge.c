@@ -21,9 +21,9 @@ enum {
 	MAPPER_SXROM = 1,
 	MAPPER_UXROM = 2,
 	MAPPER_CNROM = 3,
-	MAPPER_MMC3 = 4,
+	MAPPER_TXROM = 4,
 	MAPPER_AXROM = 7,
-	MAPPER_MMC2 = 9
+	MAPPER_PXROM = 9
 };
 
 static inline int has_trainer(uint8_t flags6) { return flags6 & TRAINER_MASK; }
@@ -65,10 +65,13 @@ init_mapper(cartridge *c)
 		mapper1_init(&c->mapper_state.m1, c->prg, c->chr, c->prg_ram, c->prg_size, c->chr_size);
 		return 0;
 	case MAPPER_UXROM:
-		mapper2_init(&c->mapper_state.m2, c->prg, c->chr, c->prg_ram, c->prg_size, c->chr_size);
+		mapper2_init(&c->mapper_state.m2, c->prg, c->chr, c->prg_size, c->chr_size);
 		return 0;
 	case MAPPER_CNROM:
-		mapper3_init(&c->mapper_state.m3, c->prg, c->chr, c->prg_ram, c->prg_size, c->chr_size);
+		mapper3_init(&c->mapper_state.m3, c->prg, c->chr, c->prg_size, c->chr_size);
+		return 0;
+	case MAPPER_TXROM:
+		mapper4_init(&c->mapper_state.m4, c->prg, c->chr, c->prg_ram, c->prg_size, c->chr_size, c->mirroring);
 		return 0;
 	default:
 		fprintf(stderr, "ERROR: UNSUPPORTED MAPPER: %d\n", c->mapper_id);
@@ -191,10 +194,14 @@ done:
 mirroring_type
 cartridge_get_mirroring(const cartridge *c)
 {
-	if (c->mapper_id == MAPPER_SXROM) {
+	switch (c->mapper_id) {
+	case MAPPER_SXROM:
 		return mapper1_get_mirroring(&c->mapper_state.m1);
+	case MAPPER_TXROM:
+		return mapper4_get_mirroring(&c->mapper_state.m4);
+	default:
+		return c->mirroring;
 	}
-	return c->mirroring;
 }
 
 uint8_t
@@ -209,11 +216,11 @@ cartridge_read(const cartridge *c, uint16_t addr)
 		return mapper2_read(&c->mapper_state.m2, addr);
 	case MAPPER_CNROM:
 		return mapper3_read(&c->mapper_state.m3, addr);
-	case MAPPER_MMC3:
+	case MAPPER_TXROM:
+		return mapper4_read(&c->mapper_state.m4, addr);
 	case MAPPER_AXROM:
-	case MAPPER_MMC2:
-	default:
-		fprintf(stderr, "UNIMPLEMENTED MAPPER READ!\n"); /* TODO: remove */
+	case MAPPER_PXROM:
+	default: /* should never occur */
 		return 0;
 	}
 }
@@ -234,11 +241,12 @@ cartridge_write(cartridge *c, uint16_t addr, uint8_t val, uint64_t cycle)
 	case MAPPER_CNROM:
 		mapper3_write(&c->mapper_state.m3, addr, val);
 		break;
-	case MAPPER_MMC3:
+	case MAPPER_TXROM:
+		mapper4_write(&c->mapper_state.m4, addr, val);
+		break;
 	case MAPPER_AXROM:
-	case MAPPER_MMC2:
-	default:
-		fprintf(stderr, "UNIMPLEMENTED MAPPER WRITE!\n"); /* TODO: remove */
+	case MAPPER_PXROM:
+	default: /* should never occur */
 		break;
 	}
 }
