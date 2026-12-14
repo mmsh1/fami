@@ -788,7 +788,7 @@ poll_interrupts(cpu *cpu)
 		return 1;
 	}
 
-	if (cpu->irq && !get_i(cpu)) {
+	if (bus_is_irq_pending(cpu->bus) && !get_i(cpu)) {
 		handle_irq(cpu);
 		return 1;
 	}
@@ -1424,12 +1424,6 @@ cpu_reset(cpu *cpu, bus *bus)
 	cpu->P = 0x24;
 
 	cpu->stall = 7; /* because of interrupt? TODO: check */
-}
-
-void
-cpu_set_irq(cpu *cpu, uint8_t asserted)
-{
-	cpu->irq = asserted != 0;
 }
 
 void

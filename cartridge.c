@@ -8,6 +8,7 @@
 #include "mapper1.h"
 #include "mapper2.h"
 #include "mapper3.h"
+#include "mapper4.h"
 
 enum {
 	PRG_ROM_BANK_SIZE = 0x4000,
@@ -202,6 +203,15 @@ cartridge_get_mirroring(const cartridge *c)
 	default:
 		return c->mirroring;
 	}
+}
+
+uint8_t
+cartridge_is_irq_pending(const cartridge *c)
+{
+	if (c->mapper_id == MAPPER_TXROM) {
+		return mapper4_is_irq_pending(&c->mapper_state.m4);
+	}
+	return 0;
 }
 
 uint8_t

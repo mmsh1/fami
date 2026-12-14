@@ -38,7 +38,6 @@ pulse_duty_table[4][8] = {
 
 static int16_t apu_mix(apu *);
 static void apu_sample_tick(apu *);
-static void apu_update_irq(apu *);
 static void apu_write_frame_counter(apu *, uint8_t);
 static void apu_write_status(apu *, uint8_t);
 static int16_t clamp_sample(double);
@@ -116,12 +115,6 @@ apu_sample_tick(apu *apu)
 }
 
 static void
-apu_update_irq(apu *apu)
-{
-	bus_cpu_set_irq(apu->bus, apu->frame_irq || apu->dmc.irq);
-}
-
-static void
 apu_write_frame_counter(apu *apu, uint8_t val)
 {
 	apu->frame_write_value = val;
@@ -133,8 +126,6 @@ apu_write_frame_counter(apu *apu, uint8_t val)
 		apu->frame_irq = 0;
 		apu->frame_irq_clear_pending = 0;
 	}
-
-	apu_update_irq(apu);
 }
 
 static void
@@ -149,7 +140,6 @@ apu_write_status(apu *apu, uint8_t val)
 
 	apu->dmc.irq = 0;
 	dmc_set_enabled(&apu->dmc, (val & 0x10) != 0);
-	apu_update_irq(apu);
 }
 
 static int16_t
@@ -599,6 +589,12 @@ triangle_tick(apu_triangle *triangle)
 	}
 }
 
+uint8_t
+apu_is_irq_pending(apu *apu)
+{
+	return apu->frame_irq || apu->dmc.irq;
+}
+
 void
 apu_reset(apu *apu, struct bus *bus)
 {
@@ -620,8 +616,6 @@ apu_reset(apu *apu, struct bus *bus)
 	apu->dmc.silence = 1;
 
 	apu->frame_cycle = 10;
-
-	apu_update_irq(apu);
 }
 
 void
@@ -654,7 +648,6 @@ apu_tick(apu *apu)
 		frame_counter_tick(apu);
 	}
 
-	apu_update_irq(apu);
 	apu_sample_tick(apu);
 }
 
@@ -722,7 +715,6 @@ apu_write(apu *apu, uint16_t addr, uint8_t val)
 		if (!apu->dmc.irq_enabled) {
 			apu->dmc.irq = 0;
 		}
-		apu_update_irq(apu);
 		break;
 	case 0x4011:
 		apu->dmc.output = val & 0x7F;

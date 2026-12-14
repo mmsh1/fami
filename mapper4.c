@@ -216,8 +216,16 @@ mapper4_init(mapper_txrom *m, uint8_t *prg, uint8_t *chr, uint8_t *prg_ram,
 	m->chr_mode = 0;
 	m->prg_mode = 0;
 
+	m->irq_pending = 0;
+
 	m->mirroring = mt;
 	update_bank_mapping(m);
+}
+
+uint8_t
+mapper4_is_irq_pending(const mapper_txrom *m)
+{
+	return m->irq_pending;
 }
 
 uint8_t

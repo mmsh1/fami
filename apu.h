@@ -122,6 +122,7 @@ typedef struct {
 	struct bus *bus;
 } apu;
 
+uint8_t apu_is_irq_pending(apu *);
 void apu_reset(apu *, struct bus *);
 void apu_tick(apu *);
 uint8_t apu_read(apu *, uint16_t);

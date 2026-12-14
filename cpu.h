@@ -11,7 +11,6 @@ typedef struct {
 	uint8_t SP;       /* stack pointer */
 	uint8_t P;        /* flag register */
 	uint8_t nmi;      /* non-maskable interrupt */
-	uint8_t irq;      /* interrupt request */
 	uint8_t opcode;   /* loaded opcode */
 	uint8_t open_bus;
 	uint8_t brk_active;
@@ -28,7 +27,6 @@ typedef struct {
 
 uint64_t cpu_get_total_cycles(cpu *);
 void cpu_reset(cpu *, struct bus *);
-void cpu_set_irq(cpu *, uint8_t);
 void cpu_add_stall_cycles(cpu *, uint64_t);
 void cpu_set_stall_cycles(cpu *, uint64_t);
 void cpu_tick(cpu *);
