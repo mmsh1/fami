@@ -205,7 +205,7 @@ cartridge_get_mirroring(const cartridge *c)
 	}
 }
 
-uint8_t
+int
 cartridge_is_irq_pending(const cartridge *c)
 {
 	if (c->mapper_id == MAPPER_TXROM) {
@@ -214,8 +214,15 @@ cartridge_is_irq_pending(const cartridge *c)
 	return 0;
 }
 
+void cartridge_notify_a12(cartridge *c, uint16_t addr)
+{
+	if (c->mapper_id == MAPPER_TXROM) {
+		mapper4_a12_update(&c->mapper_state.m4, addr);
+	}
+}
+
 uint8_t
-cartridge_read(const cartridge *c, uint16_t addr)
+cartridge_read(cartridge *c, uint16_t addr)
 {
 	switch (c->mapper_id) {
 	case MAPPER_NROM:

@@ -15,6 +15,7 @@ void bus_apu_reset(bus *b) { apu_reset(b->apu, b); }
 void bus_apu_tick(bus *b)  { apu_tick(b->apu); }
 
 uint8_t bus_cartridge_get_mirroring(bus *b)                  { return cartridge_get_mirroring(b->rom); }
+void bus_cartridge_notify_a12(bus *b, uint16_t addr)         { cartridge_notify_a12(b->rom, addr); }
 uint8_t bus_cartridge_read(bus *b, uint16_t addr)            { return cartridge_read(b->rom, addr); }
 void bus_cartridge_write(bus *b, uint16_t addr, uint8_t val) { cartridge_write(b->rom, addr, val, bus_cpu_get_total_cycles(b)); }
 

@@ -93,6 +93,7 @@ ppu_colors[0x40] = {
 	0xB5EBF2FF, 0xB8B8B8FF, 0x000000FF, 0x000000FF
 };
 
+static void a12_clock(ppu *, uint16_t);
 static void background_pipeline(ppu *, int, int);
 static uint16_t bg_tile_addr(ppu *);
 static void clear_sprites(ppu *);
@@ -208,6 +209,12 @@ static inline uint32_t compose_rgba(uint8_t r, uint8_t g, uint8_t b, uint8_t a) 
 		| ((uint32_t)b << 16)
 		| ((uint32_t)g << 8)
 		| (uint32_t)r;
+}
+
+static void
+a12_clock(ppu *ppu, uint16_t addr)
+{
+	bus_cartridge_notify_a12(ppu->bus, addr);
 }
 
 static void
@@ -906,6 +913,7 @@ static uint8_t
 vram_data_read(ppu *ppu, uint16_t addr)
 {
 	addr %= PPU_ADDR_SPACE_SIZE;
+	a12_clock(ppu, addr);
 
 	if (addr < 0x2000) {
 		return bus_cartridge_read(ppu->bus, addr);
@@ -925,6 +933,7 @@ static void
 vram_data_write(ppu *ppu, uint16_t addr, uint8_t val)
 {
 	addr %= PPU_ADDR_SPACE_SIZE;
+	a12_clock(ppu, addr);
 
 	if (addr < 0x2000) {
 		bus_cartridge_write(ppu->bus, addr, val);
@@ -945,6 +954,7 @@ vram_reg_write(ppu *ppu, uint8_t val)
 		ppu->vram_reg.tmp_addr.part.lo = val;
 		ppu->vram_reg.curr_addr = ppu->vram_reg.tmp_addr;
 		loopy_unset_write_flag(&ppu->vram_reg);
+		a12_clock(ppu, ppu->vram_reg.curr_addr.whole);
 	}
 }
 

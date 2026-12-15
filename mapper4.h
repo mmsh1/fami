@@ -23,15 +23,23 @@ typedef struct {
 	int ram_write_enabled;
 	int ram_enabled;
 
+	uint16_t irq_latch;
+	uint16_t irq_counter;
 	int irq_pending;
+	int irq_reload;
+	int irq_enabled;
+
+	uint8_t ppu_a12;
 
 	mirroring_type mirroring;
 } mapper_txrom;
 
+void mapper4_a12_update(mapper_txrom *, uint16_t);
+void mapper4_clock_irq(mapper_txrom *);
 uint8_t mapper4_get_mirroring(const mapper_txrom *);
 void mapper4_init(mapper_txrom *, uint8_t *, uint8_t *, uint8_t *, uint8_t, uint8_t, mirroring_type);
-uint8_t mapper4_is_irq_pending(const mapper_txrom *);
-uint8_t mapper4_read(const mapper_txrom *, uint16_t);
+int mapper4_is_irq_pending(const mapper_txrom *);
+uint8_t mapper4_read(mapper_txrom *, uint16_t);
 void mapper4_write(mapper_txrom *, uint16_t, uint8_t);
 
 #endif /* NES_MAPPER4_H */

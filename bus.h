@@ -22,6 +22,7 @@ void bus_apu_reset(bus *);
 void bus_apu_tick(bus *);
 
 uint8_t bus_cartridge_get_mirroring(bus *);
+void bus_cartridge_notify_a12(bus *, uint16_t);
 uint8_t bus_cartridge_read(bus *, uint16_t );
 void bus_cartridge_write(bus *, uint16_t, uint8_t);
 
