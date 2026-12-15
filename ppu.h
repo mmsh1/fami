@@ -29,7 +29,6 @@ typedef struct {
 	uint8_t attributes;
 	uint8_t tile_lo;
 	uint8_t tile_hi;
-	uint8_t shift_counter;
 } sprite_cache;
 
 typedef union {
