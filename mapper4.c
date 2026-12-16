@@ -125,7 +125,7 @@ mirroring_select(mapper_txrom *m, uint8_t val)
 	if (m->mirroring == FOUR_SCREEN) {
 		return;
 	}
-	m->mirroring = (val & 0x1) ? VERTICAL_MIRRORING : HORIZONTAL_MIRRORING;
+	m->mirroring = (val & 0x1) ? HORIZONTAL_MIRRORING : VERTICAL_MIRRORING;
 }
 
 static uint8_t

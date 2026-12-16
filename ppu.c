@@ -913,7 +913,6 @@ static uint8_t
 vram_data_read(ppu *ppu, uint16_t addr)
 {
 	addr %= PPU_ADDR_SPACE_SIZE;
-	a12_clock(ppu, addr);
 
 	if (addr < 0x2000) {
 		return bus_cartridge_read(ppu->bus, addr);
@@ -933,7 +932,6 @@ static void
 vram_data_write(ppu *ppu, uint16_t addr, uint8_t val)
 {
 	addr %= PPU_ADDR_SPACE_SIZE;
-	a12_clock(ppu, addr);
 
 	if (addr < 0x2000) {
 		bus_cartridge_write(ppu->bus, addr, val);
