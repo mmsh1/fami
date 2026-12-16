@@ -1,5 +1,7 @@
 #include "bus.h"
 
+static uint16_t ppu_addr(uint16_t addr) { return 0x2000 + addr % 8; }
+
 void
 bus_init(bus *b, apu *apu, cpu *cpu, ppu *ppu, uint8_t *ram, controller *controller, cartridge *rom)
 {
@@ -37,7 +39,7 @@ uint8_t
 bus_read(bus *b, uint16_t addr)
 {
 	if (addr < 0x2000)  { return b->ram[addr % 0x800]; }
-	if (addr < 0x4000)  { return ppu_read(b->ppu, 0x2000 + addr % 8); } /* TODO: create func for composing addr */
+	if (addr < 0x4000)  { return ppu_read(b->ppu, ppu_addr(addr)); }
 	if (addr == 0x4014) { return 0; }
 	if (addr == 0x4015) { return apu_read(b->apu, addr)  | (b->cpu->open_bus & 0x20); }
 	if (addr == 0x4016) { return (controller_read(b->controller) & 0x1F) | (b->cpu->open_bus & 0xE0); } /* TODO: wrap */
@@ -49,10 +51,8 @@ bus_read(bus *b, uint16_t addr)
 void
 bus_write(bus *b, uint16_t addr, uint8_t val)
 {
-	/* TODO: define addresses? */
-	/* TODO: reogranize */
 	if (addr < 0x2000)       { b->ram[addr % 0x800] = val; }
-	else if (addr < 0x4000)  { ppu_write(b->ppu, 0x2000 + addr % 8, val); } /* TODO: create func for composing addr */
+	else if (addr < 0x4000)  { ppu_write(b->ppu, ppu_addr(addr), val); }
 	else if (addr < 0x4014)  { apu_write(b->apu, addr, val); }
 	else if (addr == 0x4014) { ppu_write(b->ppu, addr, val); }
 	else if (addr == 0x4015) { apu_write(b->apu, addr, val); }
