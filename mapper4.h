@@ -19,9 +19,8 @@ typedef struct {
 	uint8_t chr_mode;
 	uint8_t prg_mode;
 
-	/* TODO: add ram protect */
-	int ram_write_enabled;
 	int ram_enabled;
+	int ram_enabled_rw;
 
 	uint16_t irq_latch;
 	uint16_t irq_counter;
@@ -35,7 +34,6 @@ typedef struct {
 } mapper_txrom;
 
 void mapper4_a12_update(mapper_txrom *, uint16_t);
-void mapper4_clock_irq(mapper_txrom *);
 uint8_t mapper4_get_mirroring(const mapper_txrom *);
 void mapper4_init(mapper_txrom *, uint8_t *, uint8_t *, uint8_t *, uint8_t, uint8_t, mirroring_type);
 int mapper4_is_irq_pending(const mapper_txrom *);

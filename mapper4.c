@@ -12,6 +12,7 @@ static void bank_data_write(mapper_txrom *, uint8_t);
 static void bank_select(mapper_txrom *, uint8_t);
 static uint8_t chr_read(const mapper_txrom *, uint16_t);
 static void chr_write(mapper_txrom *, uint16_t, uint8_t);
+static void clock_irq(mapper_txrom *);
 static uint32_t get_chr_offset(const mapper_txrom *, uint16_t);
 static uint32_t get_prg_offset(const mapper_txrom *, uint16_t);
 static void irq_disable(mapper_txrom *);
@@ -26,6 +27,7 @@ static void prg_write(mapper_txrom *, uint16_t, uint8_t);
 static void update_bank_mapping(mapper_txrom *);
 static void update_chr_banks(mapper_txrom *);
 static void update_prg_banks(mapper_txrom *);
+static void update_ram_control(mapper_txrom *, uint8_t);
 
 static inline uint8_t get_chr_pair_first_bank(uint8_t reg)  { return (reg / 2) * 2; }
 static inline uint8_t get_chr_pair_second_bank(uint8_t reg) { return get_chr_pair_first_bank(reg) + 1; }
@@ -61,6 +63,21 @@ chr_write(mapper_txrom *m, uint16_t addr, uint8_t val)
 		return;
 	}
 	m->chr[get_chr_offset(m, addr)] = val;
+}
+
+static void
+clock_irq(mapper_txrom *m)
+{
+	if (m->irq_counter == 0 || m->irq_reload) {
+		m->irq_counter = m->irq_latch;
+		m->irq_reload = 0;
+	} else {
+		m->irq_counter--;
+	}
+
+	if (m->irq_counter == 0 && m->irq_enabled) {
+		m->irq_pending = 1;
+	}
 }
 
 static uint32_t
@@ -110,13 +127,18 @@ irq_set_irq(mapper_txrom *m)
 static uint8_t
 prg_ram_read(const mapper_txrom *m, uint16_t addr)
 {
-	return m->prg_ram[addr - 0x6000];
+	if (m->ram_enabled) {
+		return m->prg_ram[addr - 0x6000];
+	}
+	return 0xFF; /* TODO: investigate */
 }
 
 static void
 prg_ram_write(mapper_txrom *m, uint16_t addr, uint8_t val)
 {
-	m->prg_ram[addr - 0x6000] = val;
+	if (m->ram_enabled && m->ram_enabled_rw) {
+		m->prg_ram[addr - 0x6000] = val;
+	}
 }
 
 static void
@@ -149,7 +171,7 @@ prg_write(mapper_txrom *m, uint16_t addr, uint8_t val)
 		}
 	} else if (addr < 0xC000) {
 		if (is_odd) {
-			/* prg ram protect */
+			update_ram_control(m, val);
 		} else {
 			mirroring_select(m, val);
 		}
@@ -219,30 +241,22 @@ update_prg_banks(mapper_txrom *m)
 	}
 }
 
+static void
+update_ram_control(mapper_txrom *m, uint8_t val)
+{
+	m->ram_enabled = (val & 0x80) != 0;
+	m->ram_enabled_rw = (val & 0x40) == 0;
+}
+
 void
 mapper4_a12_update(mapper_txrom *m, uint16_t addr)
 {
 	uint8_t a12 = (addr & 0x1000) != 0;
 
 	if (m->ppu_a12 == 0 && a12 == 1) {
-		mapper4_clock_irq(m);
+		clock_irq(m);
 	}
 	m->ppu_a12 = a12;
-}
-
-void
-mapper4_clock_irq(mapper_txrom *m)
-{
-	if (m->irq_counter == 0 || m->irq_reload) {
-		m->irq_counter = m->irq_latch;
-		m->irq_reload = 0;
-	} else {
-		m->irq_counter--;
-	}
-
-	if (m->irq_counter == 0 && m->irq_enabled) {
-		m->irq_pending = 1;
-	}
 }
 
 uint8_t
@@ -270,6 +284,9 @@ mapper4_init(mapper_txrom *m, uint8_t *prg, uint8_t *chr, uint8_t *prg_ram,
 	m->curr_reg = 0;
 	m->chr_mode = 0;
 	m->prg_mode = 0;
+
+	m->ram_enabled = 0;
+	m->ram_enabled_rw = 0;
 
 	m->irq_latch = 0;
 	m->irq_counter = 0;
