@@ -159,37 +159,33 @@ prg_read(const mapper_txrom *m, uint16_t addr)
 static void
 prg_write(mapper_txrom *m, uint16_t addr, uint8_t val)
 {
-	int is_odd = addr & 1;
-
-	if (addr < 0x8000) {
-		prg_ram_write(m, addr, val);
-	} else if (addr < 0xA000) { /* TODO: mask with 0xE001 */
-		if (is_odd) {
-			bank_data_write(m, val);
-		} else {
-			bank_select(m, val);
-		}
-	} else if (addr < 0xC000) {
-		if (is_odd) {
-			update_ram_control(m, val);
-		} else {
-			mirroring_select(m, val);
-		}
-	} else if (addr < 0xE000) {
-		if (is_odd) {
-			irq_reload(m);
-		} else {
-			irq_set_latch(m, val);
-		}
-	} else {
-		if (is_odd) {
-			irq_set_irq(m);
-		} else {
-			irq_disable(m);
-		}
+	switch (addr & 0xE001) {
+	case 0x8000:
+		bank_select(m, val);
+		break;
+	case 0x8001:
+		bank_data_write(m, val);
+		break;
+	case 0xA000:
+		mirroring_select(m, val);
+		break;
+	case 0xA001:
+		update_ram_control(m, val);
+		break;
+	case 0xC000:
+		irq_set_latch(m, val);
+		break;
+	case 0xC001:
+		irq_reload(m);
+		break;
+	case 0xE000:
+		irq_disable(m);
+		break;
+	case 0xE001:
+		irq_set_irq(m);
+		break;
 	}
 }
-
 static void
 update_bank_mapping(mapper_txrom *m)
 {
