@@ -9,6 +9,7 @@
 #include "mapper2.h"
 #include "mapper3.h"
 #include "mapper4.h"
+#include "mapper7.h"
 
 enum {
 	PRG_ROM_BANK_SIZE = 0x4000,
@@ -73,6 +74,9 @@ init_mapper(cartridge *c)
 		return 0;
 	case MAPPER_TXROM:
 		mapper4_init(&c->mapper_state.m4, c->prg, c->chr, c->prg_ram, c->prg_size, c->chr_size, c->mirroring);
+		return 0;
+	case MAPPER_AXROM:
+		mapper7_init(&c->mapper_state.m7, c->prg, c->chr, c->prg_size, c->chr_size);
 		return 0;
 	default:
 		fprintf(stderr, "ERROR: UNSUPPORTED MAPPER: %d\n", c->mapper_id);
@@ -200,6 +204,8 @@ cartridge_get_mirroring(const cartridge *c)
 		return mapper1_get_mirroring(&c->mapper_state.m1);
 	case MAPPER_TXROM:
 		return mapper4_get_mirroring(&c->mapper_state.m4);
+	case MAPPER_AXROM:
+		return mapper7_get_mirroring(&c->mapper_state.m7);
 	default:
 		return c->mirroring;
 	}
@@ -236,6 +242,7 @@ cartridge_read(cartridge *c, uint16_t addr)
 	case MAPPER_TXROM:
 		return mapper4_read(&c->mapper_state.m4, addr);
 	case MAPPER_AXROM:
+		return mapper7_read(&c->mapper_state.m7, addr);
 	case MAPPER_PXROM:
 	default: /* should never occur */
 		return 0;
@@ -262,6 +269,8 @@ cartridge_write(cartridge *c, uint16_t addr, uint8_t val, uint64_t cycle)
 		mapper4_write(&c->mapper_state.m4, addr, val);
 		break;
 	case MAPPER_AXROM:
+		mapper7_write(&c->mapper_state.m7, addr, val);
+		break;
 	case MAPPER_PXROM:
 	default: /* should never occur */
 		break;
