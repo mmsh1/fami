@@ -42,39 +42,8 @@ typedef union {
 	uint16_t whole;
 } disassemble_arg;
 
-static inline uint8_t getflag(cpu *, uint8_t);
-static inline uint8_t get_c(cpu *);
-static inline uint8_t get_i(cpu *);
-static inline uint8_t get_z(cpu *);
-static inline uint8_t get_v(cpu *);
-static inline uint8_t get_n(cpu *);
-
-static inline void setflag(cpu *, uint8_t);
-static inline void set_c(cpu *);
-static inline void set_i(cpu *);
-static inline void set_d(cpu *);
-static inline void set_b(cpu *);
-
-static inline void unsetflag(cpu *, uint8_t);
-static inline void unset_b(cpu *);
-static inline void unset_c(cpu *);
-static inline void unset_d(cpu *);
-static inline void unset_v(cpu *);
-
-static inline void upd_flag(cpu *, uint8_t, uint8_t);
-static inline void upd_c(cpu *, uint8_t);
-static inline void upd_z(cpu *, uint8_t);
-static inline void upd_v(cpu *, uint8_t);
-static inline void upd_n(cpu *, uint8_t);
-static inline void upd_zn(cpu *, uint8_t);
-
-static inline addr_mode get_addr_mode(cpu *);
-static inline int is_acc_mode(cpu *);
-static inline int is_indexed_absolute(cpu *);
-static inline int has_memory_operand(cpu *);
-
-static inline int is_page_boundary_crossed(uint16_t, uint16_t);
 static int is_page_crossed(cpu *);
+static void page_cross_penalty(cpu *);
 
 /* do we need disasm functions now? */
 static disassemble_arg disassemble_get_arg(cpu *, addr_mode);
@@ -94,9 +63,6 @@ static uint8_t pop8(cpu *);
 static uint16_t get16_addr(cpu *, uint16_t);
 static uint16_t pop16(cpu *);
 static uint16_t read16(cpu *);
-
-static inline uint8_t overflowed_sum(uint8_t, uint8_t, uint8_t);
-static inline uint8_t overflowed_sub(uint8_t, uint8_t, uint8_t);
 
 static int executes_on_fetch_cycle(cpu *);
 static void finish_instruction(cpu *);
@@ -370,7 +336,7 @@ optable[0xFF + 1] = {
 	{ .idx = 0x98, .name = "TYA", .func = OP_TYA, .cycles = 2, .mode = ADDR_IMP },
 	{ .idx = 0x99, .name = "STA", .func = OP_STA, .cycles = 5, .mode = ADDR_IAY },
 	{ .idx = 0x9A, .name = "TXS", .func = OP_TXS, .cycles = 2, .mode = ADDR_IMP },
-	{ .idx = 0x9B, .name = "TAS", .func = OP_TAS, .cycles = 2, .mode = ADDR_IAY },
+	{ .idx = 0x9B, .name = "TAS", .func = OP_TAS, .cycles = 5, .mode = ADDR_IAY },
 	{ .idx = 0x9C, .name = "SHY", .func = OP_SHY, .cycles = 5, .mode = ADDR_IAX },
 	{ .idx = 0x9D, .name = "STA", .func = OP_STA, .cycles = 5, .mode = ADDR_IAX },
 	{ .idx = 0x9E, .name = "SHX", .func = OP_SHX, .cycles = 5, .mode = ADDR_IAY },
@@ -404,7 +370,7 @@ optable[0xFF + 1] = {
 	{ .idx = 0xB8, .name = "CLV", .func = OP_CLV, .cycles = 2, .mode = ADDR_IMP },
 	{ .idx = 0xB9, .name = "LDA", .func = OP_LDA, .cycles = 4, .mode = ADDR_IAY },
 	{ .idx = 0xBA, .name = "TSX", .func = OP_TSX, .cycles = 2, .mode = ADDR_IMP },
-	{ .idx = 0xBB, .name = "LAS", .func = OP_LAS, .cycles = 2, .mode = ADDR_IAY },
+	{ .idx = 0xBB, .name = "LAS", .func = OP_LAS, .cycles = 4, .mode = ADDR_IAY },
 	{ .idx = 0xBC, .name = "LDY", .func = OP_LDY, .cycles = 4, .mode = ADDR_IAX },
 	{ .idx = 0xBD, .name = "LDA", .func = OP_LDA, .cycles = 4, .mode = ADDR_IAX },
 	{ .idx = 0xBE, .name = "LDX", .func = OP_LDX, .cycles = 4, .mode = ADDR_IAY },
@@ -554,6 +520,23 @@ is_page_boundary_crossed(uint16_t base, uint16_t address)
 	return (base & 0xFF00) != (address & 0xFF00);
 }
 
+static inline uint8_t
+overflowed_sum(uint8_t a, uint8_t b, uint8_t c)
+{
+	/*
+	 * returns 1 if A and B have the same sign
+	 * but A and C have different signs
+	 */
+	return ((a ^ b) & 0x80) == 0 && ((a ^ c) & 0x80) != 0;
+}
+
+static inline uint8_t
+overflowed_sub(uint8_t a, uint8_t b, uint8_t c)
+{
+	/* like overflowed_sum but for subtraction */
+	return ((a ^ b) & 0x80) != 0 && ((a ^ c) & 0x80) != 0;
+}
+
 static int
 is_page_crossed(cpu *cpu)
 {
@@ -570,6 +553,14 @@ is_page_crossed(cpu *cpu)
 	}
 
 	return (address & 0xFF00) != (base & 0xFF00);
+}
+
+static void
+page_cross_penalty(cpu *cpu)
+{
+	if (is_page_crossed(cpu)) {
+		cpu->stall++;
+	}
 }
 
 static void
@@ -646,7 +637,6 @@ static uint8_t
 get8(cpu *cpu)
 {
 	if (is_page_crossed(cpu)) {
-		cpu->stall++;
 		dummy_get8(cpu, cpu->addr - 0x100);
 	}
 	return get8_addr(cpu, cpu->addr);
@@ -690,25 +680,6 @@ read16(cpu *cpu)
 	return (hi << 8) | lo;
 }
 
-static inline uint8_t
-overflowed_sum(uint8_t a, uint8_t b, uint8_t c)
-{
-	/*
-	 * returns 1 if A and B have the same sign
-	 * but A and C have different signs
-	 */
-	return ((a ^ b) & 0x80) == 0 && ((a ^ c) & 0x80) != 0;
-}
-
-static inline uint8_t
-overflowed_sub(uint8_t a, uint8_t b, uint8_t c)
-{
-	/*
-	 * like overflowed_sum but for subtraction
-	 */
-	return ((a ^ b) & 0x80) != 0 && ((a ^ c) & 0x80) != 0;
-}
-
 static int
 executes_on_fetch_cycle(cpu *cpu)
 {
@@ -728,10 +699,7 @@ finish_instruction(cpu *cpu)
 
 	cpu->nmi_pending |= nmi;
 	cpu->execute_pending = 0;
-
-	if (cpu->stall == 0) {
-		cpu->stall = 1;
-	}
+	cpu->stall++;
 }
 
 static void
@@ -895,6 +863,7 @@ OP_ADC(cpu *cpu)
 	uint8_t acc = cpu->A;
 	uint8_t val = get8(cpu);
 	uint8_t carry = get_c(cpu);
+	page_cross_penalty(cpu);
 
 	cpu->A = (uint8_t)(acc + val + carry);
 
@@ -907,6 +876,7 @@ static void
 OP_AND(cpu *cpu)
 {
 	cpu->A &= get8(cpu);
+	page_cross_penalty(cpu);
 	upd_zn(cpu, cpu->A);
 }
 
@@ -965,6 +935,7 @@ static void
 OP_CMP(cpu *cpu)
 {
 	uint8_t val = get8(cpu);
+	page_cross_penalty(cpu);
 	upd_c(cpu, cpu->A >= val);
 	upd_z(cpu, cpu->A == val);
 	upd_n(cpu, (cpu->A - val) & MASK_NEGATIVE);
@@ -974,6 +945,7 @@ static void
 OP_CPX(cpu *cpu)
 {
 	uint8_t val = get8(cpu);
+	page_cross_penalty(cpu);
 	upd_c(cpu, cpu->X >= val);
 	upd_z(cpu, cpu->X == val);
 	upd_n(cpu, (cpu->X - val) & MASK_NEGATIVE);
@@ -983,6 +955,7 @@ static void
 OP_CPY(cpu *cpu)
 {
 	uint8_t val = get8(cpu);
+	page_cross_penalty(cpu);
 	upd_c(cpu, cpu->Y >= val);
 	upd_z(cpu, cpu->Y == val);
 	upd_n(cpu, (cpu->Y - val) & MASK_NEGATIVE);
@@ -1016,6 +989,7 @@ static void
 OP_EOR(cpu *cpu)
 {
 	cpu->A ^= get8(cpu);
+	page_cross_penalty(cpu);
 	upd_zn(cpu, cpu->A);
 }
 
@@ -1063,6 +1037,7 @@ static void
 OP_LDA(cpu *cpu)
 {
 	cpu->A = get8(cpu);
+	page_cross_penalty(cpu);
 	upd_zn(cpu, cpu->A);
 }
 
@@ -1070,6 +1045,7 @@ static void
 OP_LDX(cpu *cpu)
 {
 	cpu->X = get8(cpu);
+	page_cross_penalty(cpu);
 	upd_zn(cpu, cpu->X);
 }
 
@@ -1077,6 +1053,7 @@ static void
 OP_LDY(cpu *cpu)
 {
 	cpu->Y = get8(cpu);
+	page_cross_penalty(cpu);
 	upd_zn(cpu, cpu->Y);
 }
 
@@ -1110,6 +1087,7 @@ OP_NOP(cpu *cpu)
 	 */
 	if (has_memory_operand(cpu)) {
 		(void)get8(cpu);
+		page_cross_penalty(cpu);
 	}
 }
 
@@ -1117,6 +1095,7 @@ static void
 OP_ORA(cpu *cpu)
 {
 	cpu->A |= get8(cpu);
+	page_cross_penalty(cpu);
 	upd_zn(cpu, cpu->A);
 }
 
@@ -1197,6 +1176,7 @@ OP_SBC(cpu *cpu)
 	uint8_t acc = cpu->A;
 	uint8_t val = get8(cpu);
 	uint8_t carry = get_c(cpu);
+	page_cross_penalty(cpu);
 
 	cpu->A = (uint8_t)(acc - val - (1 - carry));
 
@@ -1296,21 +1276,39 @@ OP_ANC(cpu *cpu)
 static void
 OP_DCP(cpu *cpu)
 {
-	OP_DEC(cpu);
-	OP_CMP(cpu);
+	uint8_t val = get8(cpu);
+
+	write8(cpu, val);
+	val--;
+	write8(cpu, val);
+
+	upd_c(cpu, cpu->A >= val);
+	upd_z(cpu, cpu->A == val);
+	upd_n(cpu, (cpu->A - val) & MASK_NEGATIVE);
 }
 
 static void
 OP_ISC(cpu *cpu)
 {
-	OP_INC(cpu);
-	OP_SBC(cpu);
+	uint8_t val = get8(cpu);
+	uint8_t acc = cpu->A;
+	uint8_t carry = get_c(cpu);
+
+	write8(cpu, val);
+	val++;
+	write8(cpu, val);
+
+	cpu->A = (uint8_t)(acc - val - (1 - carry));
+	upd_c(cpu, acc - val - (1 - carry) >= 0x00);
+	upd_v(cpu, overflowed_sub(acc, val, cpu->A));
+	upd_zn(cpu, cpu->A);
 }
 
 static void
 OP_LAS(cpu *cpu)
 {
 	cpu->SP &= get8(cpu);
+	page_cross_penalty(cpu);
 	cpu->A = cpu->SP;
 	cpu->X = cpu->SP;
 	upd_zn(cpu, cpu->A);
@@ -1320,7 +1318,7 @@ static void
 OP_LAX(cpu *cpu)
 {
 	uint8_t val = get8(cpu);
-
+	page_cross_penalty(cpu);
 	cpu->A = val;
 	cpu->X = val;
 	upd_zn(cpu, val);
@@ -1335,15 +1333,35 @@ OP_LXA(cpu *cpu)
 static void
 OP_RLA(cpu *cpu)
 {
-	OP_ROL(cpu);
-	OP_AND(cpu);
+	uint8_t carry = get_c(cpu);
+	uint8_t val = get8(cpu);
+
+	upd_c(cpu, val & 0x80);
+	write8(cpu, val);
+	val = (val << 1) | carry;
+	write8(cpu, val);
+
+	cpu->A &= val;
+	upd_zn(cpu, cpu->A);
 }
 
 static void
 OP_RRA(cpu *cpu)
 {
-	OP_ROR(cpu);
-	OP_ADC(cpu);
+	uint8_t carry = get_c(cpu);
+	uint8_t val = get8(cpu);
+	uint8_t acc = cpu->A;
+
+	upd_c(cpu, val & 0x01);
+	write8(cpu, val);
+	val = (val >> 1) | (carry << 7);
+	write8(cpu, val);
+
+	carry = get_c(cpu);
+	cpu->A = (uint8_t)(acc + val + carry);
+	upd_c(cpu, acc + val + carry > 0xFF);
+	upd_v(cpu, overflowed_sum(acc, val, cpu->A));
+	upd_zn(cpu, cpu->A);
 }
 
 static void
@@ -1385,15 +1403,29 @@ OP_SHY(cpu *cpu)
 static void
 OP_SLO(cpu *cpu)
 {
-	OP_ASL(cpu);
-	OP_ORA(cpu);
+	uint8_t val = get8(cpu);
+
+	upd_c(cpu, val & 0x80);
+	write8(cpu, val);
+	val <<= 1;
+	write8(cpu, val);
+
+	cpu->A |= val;
+	upd_zn(cpu, cpu->A);
 }
 
 static void
 OP_SRE(cpu *cpu)
 {
-	OP_LSR(cpu);
-	OP_EOR(cpu);
+	uint8_t val = get8(cpu);
+
+	upd_c(cpu, val & 0x01);
+	write8(cpu, val);
+	val >>= 1;
+	write8(cpu, val);
+
+	cpu->A ^= val;
+	upd_zn(cpu, cpu->A);
 }
 
 static void
