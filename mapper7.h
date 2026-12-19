@@ -15,7 +15,7 @@ typedef struct {
 	mirroring_type mirroring;
 } mapper_axrom;
 
-uint8_t mapper7_get_mirroring(const mapper_axrom *);
+mirroring_type mapper7_get_mirroring(const mapper_axrom *);
 void mapper7_init(mapper_axrom *, uint8_t *, uint8_t *, uint8_t, uint8_t);
 uint8_t mapper7_read(const mapper_axrom *, uint16_t);
 void mapper7_write(mapper_axrom *, uint16_t, uint8_t);

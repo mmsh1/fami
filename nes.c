@@ -50,7 +50,7 @@ nes_tick(nes *n)
 }
 
 static int
-nes_should_exit()
+nes_should_exit(void)
 {
 	return gfx_should_exit();
 }

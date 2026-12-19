@@ -48,7 +48,7 @@ prg_write(mapper_axrom *m, uint8_t val)
 	m->prg_bank = (val & 0x7) % bank_count;
 }
 
-uint8_t
+mirroring_type
 mapper7_get_mirroring(const mapper_axrom *m)
 {
 	return m->mirroring;

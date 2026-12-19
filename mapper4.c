@@ -32,6 +32,8 @@ static void update_ram_control(mapper_txrom *, uint8_t);
 static inline uint8_t get_chr_pair_first_bank(uint8_t reg)  { return (reg / 2) * 2; }
 static inline uint8_t get_chr_pair_second_bank(uint8_t reg) { return get_chr_pair_first_bank(reg) + 1; }
 
+static inline uint8_t wrap_bank(uint8_t bank, uint16_t bank_count) { return (uint8_t)(bank % bank_count); }
+
 static inline int has_chr_ram(const mapper_txrom *m) { return m->chr_size == 0; }
 
 static void
@@ -86,7 +88,7 @@ get_chr_offset(const mapper_txrom *m, uint16_t addr)
 	uint16_t slot = addr / CHR_BANK_SIZE;
 	uint16_t offset = addr % CHR_BANK_SIZE;
 	uint16_t bank = m->chr_bank[slot];
-	return bank * CHR_BANK_SIZE + offset;
+	return (uint32_t)bank * CHR_BANK_SIZE + offset;
 }
 
 static uint32_t
@@ -96,7 +98,7 @@ get_prg_offset(const mapper_txrom *m, uint16_t addr)
 	uint16_t slot = relative_addr / PRG_BANK_SIZE;
 	uint16_t offset = relative_addr % PRG_BANK_SIZE;
 	uint16_t bank = m->prg_bank[slot];
-	return bank * PRG_BANK_SIZE + offset;
+	return (uint32_t)bank * PRG_BANK_SIZE + offset;
 }
 
 static void
@@ -199,23 +201,23 @@ update_chr_banks(mapper_txrom *m)
 	uint16_t bank_count = has_chr_ram(m) ? 8 : m->chr_size * 8;
 
 	if (m->chr_mode) {
-		m->chr_bank[0] = m->registers[2] % bank_count;
-		m->chr_bank[1] = m->registers[3] % bank_count;
-		m->chr_bank[2] = m->registers[4] % bank_count;
-		m->chr_bank[3] = m->registers[5] % bank_count;
-		m->chr_bank[4] = get_chr_pair_first_bank(m->registers[0]) % bank_count;
-		m->chr_bank[5] = get_chr_pair_second_bank(m->registers[0]) % bank_count;
-		m->chr_bank[6] = get_chr_pair_first_bank(m->registers[1]) % bank_count;
-		m->chr_bank[7] = get_chr_pair_second_bank(m->registers[1]) % bank_count;
+		m->chr_bank[0] = wrap_bank(m->registers[2], bank_count);
+		m->chr_bank[1] = wrap_bank(m->registers[3], bank_count);
+		m->chr_bank[2] = wrap_bank(m->registers[4], bank_count);
+		m->chr_bank[3] = wrap_bank(m->registers[5], bank_count);
+		m->chr_bank[4] = wrap_bank(get_chr_pair_first_bank(m->registers[0]), bank_count);
+		m->chr_bank[5] = wrap_bank(get_chr_pair_second_bank(m->registers[0]), bank_count);
+		m->chr_bank[6] = wrap_bank(get_chr_pair_first_bank(m->registers[1]), bank_count);
+		m->chr_bank[7] = wrap_bank(get_chr_pair_second_bank(m->registers[1]), bank_count);
 	} else {
-		m->chr_bank[0] = get_chr_pair_first_bank(m->registers[0]) % bank_count;
-		m->chr_bank[1] = get_chr_pair_second_bank(m->registers[0]) % bank_count;
-		m->chr_bank[2] = get_chr_pair_first_bank(m->registers[1]) % bank_count;
-		m->chr_bank[3] = get_chr_pair_second_bank(m->registers[1]) % bank_count;
-		m->chr_bank[4] = m->registers[2] % bank_count;
-		m->chr_bank[5] = m->registers[3] % bank_count;
-		m->chr_bank[6] = m->registers[4] % bank_count;
-		m->chr_bank[7] = m->registers[5] % bank_count;
+		m->chr_bank[0] = wrap_bank(get_chr_pair_first_bank(m->registers[0]), bank_count);
+		m->chr_bank[1] = wrap_bank(get_chr_pair_second_bank(m->registers[0]), bank_count);
+		m->chr_bank[2] = wrap_bank(get_chr_pair_first_bank(m->registers[1]), bank_count);
+		m->chr_bank[3] = wrap_bank(get_chr_pair_second_bank(m->registers[1]), bank_count);
+		m->chr_bank[4] = wrap_bank(m->registers[2], bank_count);
+		m->chr_bank[5] = wrap_bank(m->registers[3], bank_count);
+		m->chr_bank[6] = wrap_bank(m->registers[4], bank_count);
+		m->chr_bank[7] = wrap_bank(m->registers[5], bank_count);
 	}
 }
 
@@ -226,12 +228,12 @@ update_prg_banks(mapper_txrom *m)
 
 	if (m->prg_mode) {
 		m->prg_bank[0] = bank_count - 2;
-		m->prg_bank[1] = m->registers[7] % bank_count;
-		m->prg_bank[2] = m->registers[6] % bank_count;
+		m->prg_bank[1] = wrap_bank(m->registers[7], bank_count);
+		m->prg_bank[2] = wrap_bank(m->registers[6], bank_count);
 		m->prg_bank[3] = bank_count - 1;
 	} else {
-		m->prg_bank[0] = m->registers[6] % bank_count;
-		m->prg_bank[1] = m->registers[7] % bank_count;
+		m->prg_bank[0] = wrap_bank(m->registers[6], bank_count);
+		m->prg_bank[1] = wrap_bank(m->registers[7], bank_count);
 		m->prg_bank[2] = bank_count - 2;
 		m->prg_bank[3] = bank_count - 1;
 	}
@@ -255,7 +257,7 @@ mapper4_a12_update(mapper_txrom *m, uint16_t addr)
 	m->ppu_a12 = a12;
 }
 
-uint8_t
+mirroring_type
 mapper4_get_mirroring(const mapper_txrom *m)
 {
 	return m->mirroring;

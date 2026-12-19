@@ -6,7 +6,7 @@
 RenderTexture2D viewport;
 
 void
-gfx_destroy()
+gfx_destroy(void)
 {
 	CloseWindow();
 }
@@ -31,7 +31,7 @@ gfx_draw_frame(const uint32_t *frame_buf)
 }
 
 void
-gfx_init()
+gfx_init(void)
 {
 	SetTraceLogLevel(LOG_NONE);
 	InitWindow(256 * 3, 240 * 3, "");
@@ -42,7 +42,7 @@ gfx_init()
 }
 
 int
-gfx_should_exit()
+gfx_should_exit(void)
 {
 	return WindowShouldClose();
 }

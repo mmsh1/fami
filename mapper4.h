@@ -34,7 +34,7 @@ typedef struct {
 } mapper_txrom;
 
 void mapper4_a12_update(mapper_txrom *, uint16_t);
-uint8_t mapper4_get_mirroring(const mapper_txrom *);
+mirroring_type mapper4_get_mirroring(const mapper_txrom *);
 void mapper4_init(mapper_txrom *, uint8_t *, uint8_t *, uint8_t *, uint8_t, uint8_t, mirroring_type);
 int mapper4_is_irq_pending(const mapper_txrom *);
 uint8_t mapper4_read(mapper_txrom *, uint16_t);
