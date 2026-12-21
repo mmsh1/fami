@@ -34,6 +34,7 @@ typedef struct {
 	addr_mode mode;
 } instruction;
 
+#ifdef CPU_DISASM
 typedef union {
 	struct {
 		uint8_t lo;
@@ -41,14 +42,16 @@ typedef union {
 	} part;
 	uint16_t whole;
 } disassemble_arg;
+#endif
 
 static int is_page_crossed(cpu *);
 static void page_cross_penalty(cpu *);
 
-/* do we need disasm functions now? */
+#ifdef CPU_DISASM
 static disassemble_arg disassemble_get_arg(cpu *, addr_mode);
 static void disassemble_compose_asm_str(cpu *, uint8_t, char[]);
 static void disassemble(cpu *);
+#endif
 
 static void branch(cpu *, int);
 static void dummy_get8(cpu *, uint16_t);
@@ -453,7 +456,6 @@ static inline uint8_t get_v(cpu *cpu)                 { return getflag(cpu, MASK
 static inline uint8_t get_z(cpu *cpu)                 { return getflag(cpu, MASK_ZERO); }
 
 static inline void setflag(cpu *cpu, uint8_t mask) { cpu->P |= mask; }
-static inline void set_b(cpu *cpu)                 { setflag(cpu, MASK_BREAK); }
 static inline void set_c(cpu *cpu)                 { setflag(cpu, MASK_CARRY); }
 static inline void set_d(cpu *cpu)                 { setflag(cpu, MASK_DECIMAL); }
 static inline void set_i(cpu *cpu)                 { setflag(cpu, MASK_INTERRUPT_DISABLE); }
@@ -767,7 +769,9 @@ poll_interrupts(cpu *cpu)
 static void
 start_next_instruction(cpu *cpu)
 {
-	/* disassemble(cpu); */
+#ifdef CPU_DISASM
+	disassemble(cpu);
+#endif
 	cpu->opcode = read8(cpu);
 
 	if (executes_on_fetch_cycle(cpu)) {
@@ -1500,6 +1504,7 @@ cpu_trigger_nmi(cpu *cpu)
 	cpu->nmi = 1;
 }
 
+#ifdef CPU_DISASM
 static disassemble_arg
 disassemble_get_arg(cpu *cpu, addr_mode amode)
 {
@@ -1585,3 +1590,4 @@ disassemble(cpu *cpu)
 	fprintf(stderr, "PPU:%*d,%*d ", 3, 3, 0, 0); /* TODO: fix it */
 	fprintf(stderr, "CYC:%lu\n", cpu->total);
 }
+#endif /* CPU_DISASM */

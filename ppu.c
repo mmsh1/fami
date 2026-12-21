@@ -3,8 +3,6 @@
 #include "ppu.h"
 
 #include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
 
 enum {
 	PPUCTRL = 0x2000,
@@ -97,7 +95,7 @@ static void a12_clock(ppu *, uint16_t);
 static void background_pipeline(ppu *, int, int);
 static uint16_t bg_tile_addr(ppu *);
 static void clear_sprites(ppu *);
-static sprite create_empty_sprite();
+static sprite create_empty_sprite(void);
 static void evaluate_sprites(ppu *);
 static void fetch_attr_table(ppu *);
 static void fetch_hi_tile(ppu *);
@@ -160,19 +158,27 @@ static inline int is_bg_rendering_enabled(uint8_t mask)        { return get_bit(
 static inline int is_fg_rendering_enabled(uint8_t mask)        { return get_bit(mask, PPUMASK_SPRITE_ENABLE); }
 static inline int is_greyscale_enabled(uint8_t mask)           { return get_bit(mask, PPUMASK_GREYSCALE); }
 static inline int is_vblank_enabled(uint8_t status)            { return get_bit(status, PPUSTATUS_VBLANK_ENABLED); }
-static inline int is_sprite_zero_hit_enabled(uint8_t status)   { return get_bit(status, PPUSTATUS_SPRITE_ZERO_HIT); }
 static inline int is_rendering_enabled(uint8_t mask)           { return is_fg_rendering_enabled(mask) || is_bg_rendering_enabled(mask); }
-static inline int get_sprites_height(uint8_t ctrl)             { return is_tall_sprites_enabled(ctrl) ? 16 : 8; }
+static inline uint8_t get_sprites_height(uint8_t ctrl)         { return is_tall_sprites_enabled(ctrl) ? 16 : 8; }
 
 static inline int is_sprite_horizontal_flip_enabled(uint8_t attr) { return get_bit(attr, SPRITE_ATTR_HORIZONTAL_FLIP); }
 static inline int is_sprite_vertical_flip_enabled(uint8_t attr)   { return get_bit(attr, SPRITE_ATTR_VERTICAL_FLIP); }
-static inline int get_sprite_palette(uint8_t attr)                { return attr & SPRITE_ATTR_PALETTE; }
+static inline uint8_t get_sprite_palette(uint8_t attr)            { return attr & SPRITE_ATTR_PALETTE; }
 
 static inline void set_status_sprite_overflow(uint8_t *status) { set_bit(status, PPUSTATUS_SPRITE_OVERFLOW); }
 static inline void set_status_vblank_enabled(uint8_t *status)  { set_bit(status, PPUSTATUS_VBLANK_ENABLED); }
 static inline void set_status_sprite_zero_hit(uint8_t *status) { set_bit(status, PPUSTATUS_SPRITE_ZERO_HIT); }
 
-static inline void unset_status_vblank_enabled(uint8_t *status) { unset_bit(status, PPUSTATUS_VBLANK_ENABLED); }
+static inline void unset_status_sprite_overflow(uint8_t *status) { unset_bit(status, PPUSTATUS_SPRITE_OVERFLOW); }
+static inline void unset_status_sprite_zero_hit(uint8_t *status) { unset_bit(status, PPUSTATUS_SPRITE_ZERO_HIT); }
+static inline void unset_status_vblank_enabled(uint8_t *status)  { unset_bit(status, PPUSTATUS_VBLANK_ENABLED); }
+
+static inline void
+unset_status_sprite_bits(uint8_t *status)
+{
+	unset_status_sprite_overflow(status);
+	unset_status_sprite_zero_hit(status);
+}
 
 static inline uint16_t loopy_get(uint16_t reg, uint16_t mask, uint8_t shift) { return (reg & mask) >> shift; }
 static inline uint16_t loopy_get_coarse_x(address reg)                       { return loopy_get(reg.whole, COARSE_X_SCROLL, 0); }
@@ -195,8 +201,9 @@ static inline void loopy_upd_from_tmp_fine_y(loopy_reg *reg)      { loopy_set_fi
 static inline void loopy_upd_from_tmp_nametable_x(loopy_reg *reg) { loopy_set_nametable_x(&reg->curr_addr, loopy_get_nametable_x(reg->tmp_addr)); }
 static inline void loopy_upd_from_tmp_nametable_y(loopy_reg *reg) { loopy_set_nametable_y(&reg->curr_addr, loopy_get_nametable_y(reg->tmp_addr)); }
 
-static inline void loopy_set_write_flag(loopy_reg *reg)   { reg->write_flag = 1; }
-static inline void loopy_unset_write_flag(loopy_reg *reg) { reg->write_flag = 0; }
+static inline void loopy_set_fine_x_scroll(loopy_reg *reg, uint8_t val) { reg->fine_x_scroll = val; }
+static inline void loopy_set_write_flag(loopy_reg *reg)                 { reg->write_flag = 1; }
+static inline void loopy_unset_write_flag(loopy_reg *reg)               { reg->write_flag = 0; }
 
 static inline void loopy_toggle_nametable_x(address *reg) { reg->whole ^= NAMETABLE_X; }
 static inline void loopy_toggle_nametable_y(address *reg) { reg->whole ^= NAMETABLE_Y; }
@@ -263,7 +270,7 @@ static uint16_t
 bg_tile_addr(ppu *ppu)
 {
 	uint16_t pattern_table = is_bg_tile_select_mode_enabled(ppu->ppu_ctrl) ? 0x1000 : 0;
-	uint16_t addr = pattern_table + ppu->next_tile.tile_id * 0x10;
+	uint16_t addr = (uint16_t)(pattern_table + ppu->next_tile.tile_id * 0x10);
 	return addr + loopy_get_fine_y(ppu->vram_reg.curr_addr);
 }
 
@@ -277,7 +284,7 @@ clear_sprites(ppu *ppu)
 }
 
 static sprite
-create_empty_sprite()
+create_empty_sprite(void)
 {
 	return (sprite){
 		.pos_y = 0xFF,
@@ -408,7 +415,7 @@ get_attr_byte_addr(address addr)
 	uint16_t attr_col = loopy_get_coarse_x(addr) / 4;
 	uint16_t attr_row = loopy_get_coarse_y(addr) / 4;
 	uint16_t nametable_offset = loopy_get_nametable(addr) * 0x0400;
-	return 0x23C0 + nametable_offset + (attr_row * 8) + attr_col;
+	return (uint16_t)(0x23C0 + nametable_offset + (attr_row * 8) + attr_col);
 }
 
 static uint8_t
@@ -473,13 +480,13 @@ get_fg_pixel_addr(ppu *ppu, uint8_t bg_pixel_addr)
 static uint16_t
 get_sprite_addr(ppu *ppu, sprite sprite)
 {
-	int sprite_height = get_sprites_height(ppu->ppu_ctrl);
+	uint8_t sprite_height = get_sprites_height(ppu->ppu_ctrl);
 	uint8_t y_pos = (uint8_t)ppu->scanline - sprite.pos_y;
 	uint16_t tile_idx = sprite.tile_idx;
 	uint16_t pattern_table;
 
 	if (is_sprite_vertical_flip_enabled(sprite.attributes)) {
-		y_pos = sprite_height - y_pos - 1;
+		y_pos = (uint8_t)(sprite_height - y_pos - 1);
 	}
 
 	if (sprite_height == 8) {
@@ -494,7 +501,7 @@ get_sprite_addr(ppu *ppu, sprite sprite)
 		}
 	}
 
-	return pattern_table + tile_idx * 16 + y_pos;
+	return (uint16_t)(pattern_table + tile_idx * 16 + y_pos);
 }
 
 static int
@@ -545,7 +552,7 @@ mirror_nametable_addr(ppu *ppu, uint16_t addr)
 		break;
 	}
 
-	return vram_index * NAMETABLE_SIZE + offset;
+	return (uint16_t)(vram_index * NAMETABLE_SIZE + offset);
 }
 
 static uint8_t
@@ -568,14 +575,16 @@ oam_dma_write(ppu *ppu, uint8_t idx)
 	/* TODO: should we set stall cycles or add them? investigate */
 	uint64_t total = bus_cpu_get_total_cycles(ppu->bus);
 	uint64_t stall = total % 2 == 1 ? 513 : 514;
-	uint8_t addr;
+	uint8_t oam_addr;
+	uint16_t bus_addr;
 	int i;
 
 	bus_cpu_set_stall_cycles(ppu->bus, stall);
 
 	for (i = 0; i < OAM_SIZE_BYTES; i++) {
-		addr = ppu->oam_addr + (uint8_t)i;
-		ppu->oam.bytes[addr] = bus_read(ppu->bus, idx * OAM_SIZE_BYTES + i);
+		oam_addr = (uint8_t)(ppu->oam_addr + i);
+		bus_addr = (uint16_t)(idx * OAM_SIZE_BYTES + i);
+		ppu->oam.bytes[oam_addr] = bus_read(ppu->bus, bus_addr);
 	}
 }
 
@@ -677,7 +686,6 @@ reverse_bits(uint8_t x)
 static void
 scroll_reg_write(ppu *ppu, uint8_t val)
 {
-	/* TODO: unreadable! rewrite */
 	if (ppu->vram_reg.write_flag == 0) {
 		/*
 			NOTE:
@@ -686,7 +694,7 @@ scroll_reg_write(ppu *ppu, uint8_t val)
 			w:                  <- 1
 		*/
 		loopy_set_coarse_x(&ppu->vram_reg.tmp_addr, val >> 3);
-		ppu->vram_reg.fine_x_scroll = val & 0x7;
+		loopy_set_fine_x_scroll(&ppu->vram_reg, val & 0x7);
 		loopy_set_write_flag(&ppu->vram_reg);
 	} else {
 		/*
@@ -923,9 +931,7 @@ vram_data_read(ppu *ppu, uint16_t addr)
 	if (addr < 0x4000) {
 		return palette_read(ppu, addr);
 	}
-
-	fprintf(stderr, "invalid vram_data_read: %d\n", addr);
-	exit(1);
+	return 0;
 }
 
 static void
@@ -971,6 +977,7 @@ ppu_unset_frame_ready_flag(ppu *ppu)
 void
 ppu_reset(ppu *ppu, struct bus *bus)
 {
+	/* TODO: */
 	ppu->bus = bus;
 }
 
@@ -1025,7 +1032,7 @@ ppu_tick(ppu *ppu)
 	
 	if (exit_vblank) {
 		vblank_end(ppu);
-		ppu->ppu_status &= ~(PPUSTATUS_SPRITE_OVERFLOW | PPUSTATUS_SPRITE_ZERO_HIT);
+		unset_status_sprite_bits(&ppu->ppu_status);
 	}
 
 	if (prerender_scanline) {

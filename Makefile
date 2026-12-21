@@ -1,7 +1,13 @@
-#CFLAGS = -Wall -Wextra -std=c99 -pedantic -g3 -Wconversion -pthread -fsanitize=address -fsanitize=undefined
-CFLAGS = -Wall -Wextra -std=c99 -pedantic -g3 -Wconversion -pthread
+DEBUG ?= 0
+
+CFLAGS = -Wall -Wextra -Werror -std=c99 -pedantic -g3 -pthread -fsanitize=address -fsanitize=undefined
 LIBS = lib/libraylib.a -lm -lpthread
-#-Werror
+
+ifeq ($(DEBUG),1)
+CFLAGS += -DCPU_DISASM -O0
+else
+CFLAGS += -O2
+endif
 
 all: options fami
 

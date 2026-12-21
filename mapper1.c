@@ -175,7 +175,7 @@ write_reg(mapper_sxrom *m, uint16_t addr, uint8_t val)
 	}
 }
 
-uint8_t
+mirroring_type
 mapper1_get_mirroring(const mapper_sxrom *m)
 {
 	uint8_t mode = m->control & 0x03;
