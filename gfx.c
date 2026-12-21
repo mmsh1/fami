@@ -3,7 +3,35 @@
 #include "controller.h"
 #include "gfx.h"
 
-RenderTexture2D viewport;
+enum {
+	NES_SCREEN_WIDTH = 256,
+	NES_SCREEN_HEIGHT = 240
+};
+
+static struct display {
+	RenderTexture2D viewport;
+	int scale;
+} display;
+
+static inline Rectangle pack_src(int width, int height)
+{
+	return (Rectangle){
+		.x = 0,
+		.y = 0,
+		.width = (float)width,
+		.height = (float)height
+	};
+}
+
+static inline Rectangle pack_dest(int scale)
+{
+	return (Rectangle){
+		.x = 0,
+		.y = 0,
+		.width = (float)(NES_SCREEN_WIDTH * scale),
+		.height = (float)(NES_SCREEN_HEIGHT * scale)
+	};
+}
 
 void
 gfx_destroy(void)
@@ -14,15 +42,16 @@ gfx_destroy(void)
 void
 gfx_draw_frame(const uint32_t *frame_buf)
 {
-	BeginTextureMode(viewport);
+	BeginTextureMode(display.viewport);
 		ClearBackground(BLACK);
-		UpdateTexture(viewport.texture, frame_buf);
+		UpdateTexture(display.viewport.texture, frame_buf);
 	EndTextureMode();
 
 	BeginDrawing();
-		DrawTexturePro(viewport.texture,
-			(Rectangle){ 0, 0, (float)viewport.texture.width, (float)viewport.texture.height },
-			(Rectangle){ 0, 0, 256 * 3, 240 * 3 },
+		DrawTexturePro(
+			display.viewport.texture,
+			pack_src(display.viewport.texture.width, display.viewport.texture.height),
+			pack_dest(display.scale),
 			(Vector2){ 0, 0 },
 			0.0f,
 			WHITE
@@ -31,14 +60,16 @@ gfx_draw_frame(const uint32_t *frame_buf)
 }
 
 void
-gfx_init(void)
+gfx_init(int scale)
 {
 	SetTraceLogLevel(LOG_NONE);
-	InitWindow(256 * 3, 240 * 3, "");
+
+	InitWindow(NES_SCREEN_WIDTH * scale, NES_SCREEN_HEIGHT * scale, "");
 	SetTargetFPS(60);
 
-	viewport = LoadRenderTexture(256, 240);
-	SetTextureFilter(viewport.texture, TEXTURE_FILTER_POINT);
+	display.scale = scale;
+	display.viewport = LoadRenderTexture(NES_SCREEN_WIDTH, NES_SCREEN_HEIGHT);
+	SetTextureFilter(display.viewport.texture, TEXTURE_FILTER_POINT);
 }
 
 int

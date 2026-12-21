@@ -1,3 +1,5 @@
+#include <getopt.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -74,20 +76,19 @@ nes_runloop(nes *n)
 {
 	while (!nes_should_exit()) {
 		gfx_poll_controller(&n->controller.buttons);
-
 		nes_tick(n);
 		nes_draw(n);
 	}
 }
 
 static void
-nes_init(nes *n)
+nes_init(nes *n, int scale)
 {
 	bus_init(&n->bus, &n->apu, &n->cpu, &n->ppu, n->ram, &n->controller, &n->rom);
 	bus_apu_reset(&n->bus);
 	bus_cpu_reset(&n->bus);
 	bus_ppu_reset(&n->bus);
-	gfx_init();
+	gfx_init(scale);
 	audio_init(APU_SAMPLE_RATE);
 
 	if (audio_is_ready()) {
@@ -95,21 +96,46 @@ nes_init(nes *n)
 	}
 }
 
+static void
+die(const char *errstr, ...)
+{
+	va_list ap;
+
+	va_start(ap, errstr);
+	vfprintf(stderr, errstr, ap);
+	va_end(ap);
+
+	exit(EXIT_FAILURE);
+}
+
 int
 main(int argc, char **argv)
 {
+	int opt, scale = 3;
 	nes n = {0};
 
-	if (argc != 2) {
-		fprintf(stderr, "usage: ./fami romfile\n");
-		exit(EXIT_FAILURE);
+	while ((opt = getopt(argc, argv, "s:")) != -1) {
+		switch (opt) {
+		case 's':
+			scale = atoi(optarg);
+			if (scale <= 0 || scale > 5) {
+				die("ERROR: INVALID SCALE %s\n", optarg);
+			}
+			break;
+		default:
+			die("USAGE: ./fami [-s scale] romfile\n");
+		}
 	}
 
-	if (nes_loadrom(&n, argv[1]) != 0) {
-		exit(EXIT_FAILURE);
+	if (optind >= argc) {
+		die("USAGE: ./fami [-s scale] romfile\n");
 	}
 
-	nes_init(&n);
+	if (nes_loadrom(&n, argv[optind]) != 0) {
+		die("ERROR: NES_LOADROM FAILED TO LOAD %s\n", argv[optind]);
+	}
+
+	nes_init(&n, scale);
 	nes_runloop(&n);
 	nes_cleanup(&n);
 
