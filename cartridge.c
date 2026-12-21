@@ -78,6 +78,9 @@ init_mapper(cartridge *c)
 	case MAPPER_AXROM:
 		mapper7_init(&c->mapper_state.m7, c->prg, c->chr, c->prg_size, c->chr_size);
 		return 0;
+	case MAPPER_PXROM:
+		mapper9_init(&c->mapper_state.m9, c->prg, c->chr, c->prg_ram, c->prg_size, c->chr_size);
+		return 0;
 	default:
 		fprintf(stderr, "ERROR: UNSUPPORTED MAPPER: %d\n", c->mapper_id);
 		return 1;
@@ -206,6 +209,8 @@ cartridge_get_mirroring(const cartridge *c)
 		return mapper4_get_mirroring(&c->mapper_state.m4);
 	case MAPPER_AXROM:
 		return mapper7_get_mirroring(&c->mapper_state.m7);
+	case MAPPER_PXROM:
+		return mapper9_get_mirroring(&c->mapper_state.m9);
 	default:
 		return c->mirroring;
 	}
@@ -244,6 +249,7 @@ cartridge_read(cartridge *c, uint16_t addr)
 	case MAPPER_AXROM:
 		return mapper7_read(&c->mapper_state.m7, addr);
 	case MAPPER_PXROM:
+		return mapper9_read(&c->mapper_state.m9, addr);
 	default: /* should never occur */
 		return 0;
 	}
@@ -272,6 +278,8 @@ cartridge_write(cartridge *c, uint16_t addr, uint8_t val, uint64_t cycle)
 		mapper7_write(&c->mapper_state.m7, addr, val);
 		break;
 	case MAPPER_PXROM:
+		mapper9_write(&c->mapper_state.m9, addr, val);
+		break;
 	default: /* should never occur */
 		break;
 	}
