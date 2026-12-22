@@ -73,7 +73,8 @@ typedef struct {
 	int cycle;    /* [0..340] */
 	int frame;
 	int active_sprites;
-	int sprite_zero_index;
+	int curr_sprite_zero_index; /* sprite 0 index in fetched_sprites */
+	int next_sprite_zero_index; /* sprite 0 index for next line */
 	int frame_ready_flag;
 
 	uint8_t palette[0x20];

@@ -200,6 +200,7 @@ static inline void loopy_upd_from_tmp_coarse_y(loopy_reg *reg)    { loopy_set_co
 static inline void loopy_upd_from_tmp_fine_y(loopy_reg *reg)      { loopy_set_fine_y(&reg->curr_addr, loopy_get_fine_y(reg->tmp_addr)); }
 static inline void loopy_upd_from_tmp_nametable_x(loopy_reg *reg) { loopy_set_nametable_x(&reg->curr_addr, loopy_get_nametable_x(reg->tmp_addr)); }
 static inline void loopy_upd_from_tmp_nametable_y(loopy_reg *reg) { loopy_set_nametable_y(&reg->curr_addr, loopy_get_nametable_y(reg->tmp_addr)); }
+static inline void loopy_upd_from_tmp(loopy_reg *reg)             { reg->curr_addr = reg->tmp_addr; }
 
 static inline void loopy_set_fine_x_scroll(loopy_reg *reg, uint8_t val) { reg->fine_x_scroll = val; }
 static inline void loopy_set_write_flag(loopy_reg *reg)                 { reg->write_flag = 1; }
@@ -211,7 +212,16 @@ static inline void loopy_toggle_nametable_y(address *reg) { reg->whole ^= NAMETA
 static inline int is_palette_addr(uint16_t addr)              { return (addr % 0x4000) >= PALETTE_START; }
 static inline uint32_t nes_palette_to_rgb(uint16_t color_idx) { return ppu_colors[color_idx & 0x3F]; }
 
-static inline uint32_t compose_rgba(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+static inline int
+is_sprite_in_scanline_range(const ppu *ppu, const sprite *s)
+{
+	int top = s->pos_y;
+	int bottom = top + get_sprites_height(ppu->ppu_ctrl);
+	return in_range(ppu->scanline, top, bottom);
+}
+
+static inline uint32_t compose_rgba(uint8_t r, uint8_t g, uint8_t b, uint8_t a)
+{
 	return ((uint32_t)a << 24)
 		| ((uint32_t)b << 16)
 		| ((uint32_t)g << 8)
@@ -297,21 +307,15 @@ create_empty_sprite(void)
 static void
 evaluate_sprites(ppu *ppu)
 {
-	uint8_t n = 0, y = 0;
-	int sprite_top, sprite_bottom = 0;
+	uint8_t n = 0;
 
 	ppu->active_sprites = 0;
-	ppu->sprite_zero_index = -1;
+	ppu->next_sprite_zero_index = -1;
 
 	for (; ppu->active_sprites < 8 && n < OAM_SIZE_SPRITES; n++) {
-		y = ppu->oam.sprites[n].pos_y;
-
-		sprite_top = y;
-		sprite_bottom = y + get_sprites_height(ppu->ppu_ctrl);
-
-		if (in_range(ppu->scanline, sprite_top, sprite_bottom)) {
+		if (is_sprite_in_scanline_range(ppu, &ppu->oam.sprites[n])) {
 			if (n == 0) {
-				ppu->sprite_zero_index = ppu->active_sprites;
+				ppu->next_sprite_zero_index = ppu->active_sprites;
 			}
 			ppu->oam2.sprites[ppu->active_sprites] = ppu->oam.sprites[n];
 			ppu->active_sprites++;
@@ -322,12 +326,7 @@ evaluate_sprites(ppu *ppu)
 	 * See: https://www.nesdev.org/wiki/PPU_sprite_evaluation#Sprite_overflow_bug
 	 */
 	for (; n < OAM_SIZE_SPRITES; n++) {
-		y = ppu->oam.sprites[n].pos_y;
-
-		sprite_top = y;
-		sprite_bottom = y + get_sprites_height(ppu->ppu_ctrl);
-
-		if (in_range(ppu->scanline, sprite_top, sprite_bottom)) {
+		if (is_sprite_in_scanline_range(ppu, &ppu->oam.sprites[n])) {
 			set_status_sprite_overflow(&ppu->ppu_status);
 			break;
 		}
@@ -369,6 +368,8 @@ fetch_sprites(ppu *ppu)
 	uint16_t tile_idx;
 	int i;
 	sprite current_sprite;
+
+	ppu->curr_sprite_zero_index = ppu->next_sprite_zero_index;
 
 	for (i = 0; i < 8; i++) {
 		if (i < ppu->active_sprites) {
@@ -730,7 +731,7 @@ static int
 should_set_sprite_zero_hit(ppu *ppu, int x, uint8_t bg_pixel_addr)
 {
 	int is_bg_transparent = bg_pixel_addr == 0;
-	int has_sprite_zero = ppu->sprite_zero_index >= 0;
+	int has_sprite_zero = ppu->curr_sprite_zero_index >= 0;
 
 	if (is_bg_transparent
 		|| !is_fg_rendering_enabled(ppu->ppu_mask)
@@ -738,7 +739,7 @@ should_set_sprite_zero_hit(ppu *ppu, int x, uint8_t bg_pixel_addr)
 		|| !is_sprite_zero_hit_allowed(ppu, x)) {
 		return 0;
 	}
-	return sprite_pixel_color(ppu, ppu->sprite_zero_index, x) != 0;
+	return sprite_pixel_color(ppu, ppu->curr_sprite_zero_index, x) != 0;
 }
 
 static int
@@ -956,7 +957,7 @@ vram_reg_write(ppu *ppu, uint8_t val)
 		loopy_set_write_flag(&ppu->vram_reg);
 	} else {
 		ppu->vram_reg.tmp_addr.part.lo = val;
-		ppu->vram_reg.curr_addr = ppu->vram_reg.tmp_addr;
+		loopy_upd_from_tmp(&ppu->vram_reg);
 		loopy_unset_write_flag(&ppu->vram_reg);
 		a12_clock(ppu, ppu->vram_reg.curr_addr.whole);
 	}
