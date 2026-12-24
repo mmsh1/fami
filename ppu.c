@@ -460,7 +460,7 @@ get_fg_pixel_addr(ppu *ppu, uint8_t bg_pixel_addr)
 		return 0;
 	}
 
-	for (i = 7; i >= 0; i--) {
+	for (i = 0; i < 8; i++) {
 		color = sprite_pixel_color(ppu, i, x);
 		if (color == 0) {
 			continue;
@@ -770,7 +770,7 @@ static int
 should_trigger_nmi_on_vblank_tick(ppu *ppu)
 {
 	int is_first_vblank_scanline = ppu->scanline == 241;
-	int is_nmi_trigger_cycle = ppu->cycle == 2;
+	int is_nmi_trigger_cycle = ppu->cycle == 3;
 	return is_first_vblank_scanline
 		&& is_nmi_trigger_cycle
 		&& is_nmi_enabled(ppu->ppu_ctrl)
@@ -1072,7 +1072,6 @@ ppu_write(ppu *ppu, uint16_t addr, uint8_t val)
 		if (should_trigger_nmi_on_enable_write(ppu, val)) {
 			bus_cpu_trigger_nmi(ppu->bus);
 		}
-
 		ppu->ppu_ctrl = val;
 		loopy_set_nametable_x(&ppu->vram_reg.tmp_addr, val & 0x1);
 		loopy_set_nametable_y(&ppu->vram_reg.tmp_addr, (val & 0x2) >> 1);
