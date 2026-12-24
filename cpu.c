@@ -801,11 +801,10 @@ update_brk_vector(cpu *cpu)
 }
 
 static void ADDR_ABS(cpu *cpu) { cpu->addr = read16(cpu); }
-static void ADDR_ACC(cpu *cpu) { (void)cpu; }
+static void ADDR_ACC(cpu *cpu) { dummy_get8(cpu, cpu->PC); }
 static void ADDR_IAX(cpu *cpu) { cpu->addr = read16(cpu) + cpu->X; }
 static void ADDR_IAY(cpu *cpu) { cpu->addr = read16(cpu) + cpu->Y; }
 static void ADDR_IMM(cpu *cpu) { cpu->addr = cpu->PC++; }
-static void ADDR_IMP(cpu *cpu) { (void)cpu; }
 static void ADDR_IZX(cpu *cpu) { cpu->addr = (read8(cpu) + cpu->X) & 0x00FF; }
 static void ADDR_IZY(cpu *cpu) { cpu->addr = (read8(cpu) + cpu->Y) & 0x00FF; }
 static void ADDR_ZPG(cpu *cpu) { cpu->addr = read8(cpu); }
@@ -816,6 +815,16 @@ ADDR_JSR(cpu *cpu)
 {
 	cpu->addr = read8(cpu);
 	dummy_get8(cpu, STACK_OFFSET + cpu->SP);
+}
+
+static void
+ADDR_IMP(cpu *cpu)
+{
+	if (optable[cpu->opcode].func == OP_BRK) {
+		(void)read8(cpu); /* we have to increment PC at BRK */
+	} else {
+		dummy_get8(cpu, cpu->PC);
+	}
 }
 
 static void
@@ -866,12 +875,12 @@ OP_ADC(cpu *cpu)
 {
 	uint8_t acc = cpu->A;
 	uint8_t val = get8(cpu);
-	uint8_t carry = get_c(cpu);
+	uint16_t sum = (uint16_t)(acc + val + get_c(cpu));
 	page_cross_penalty(cpu);
 
-	cpu->A = (uint8_t)(acc + val + carry);
+	cpu->A = (uint8_t)(sum);
 
-	upd_c(cpu, (int)acc + (int)val + (int)carry > 0xFF); /* TODO: create func detect_carry() */
+	upd_c(cpu, sum > 0xFF);
 	upd_v(cpu, overflowed_sum(acc, val, cpu->A));
 	upd_zn(cpu, cpu->A);
 }
@@ -924,7 +933,7 @@ OP_BIT(cpu *cpu)
 static void
 OP_BRK(cpu *cpu)
 {
-	push16(cpu, cpu->PC + 1);
+	push16(cpu, cpu->PC);
 	push8(cpu, cpu->P | MASK_BREAK | MASK_UNUSED);
 	set_i(cpu);
 	cpu->brk_active = 1;
@@ -1109,6 +1118,7 @@ static void OP_PHP(cpu *cpu) { push8(cpu, cpu->P | MASK_BREAK | MASK_UNUSED); }
 static void
 OP_PLA(cpu *cpu)
 {
+	dummy_get8(cpu, STACK_OFFSET + cpu->SP);
 	cpu->A = pop8(cpu);
 	upd_zn(cpu, cpu->A);
 }
@@ -1116,6 +1126,7 @@ OP_PLA(cpu *cpu)
 static void
 OP_PLP(cpu *cpu)
 {
+	dummy_get8(cpu, STACK_OFFSET + cpu->SP);
 	cpu->P = pop8(cpu);
 	unset_b(cpu);
 }
@@ -1163,6 +1174,7 @@ OP_ROR(cpu *cpu)
 static void
 OP_RTI(cpu *cpu)
 {
+	dummy_get8(cpu, STACK_OFFSET + cpu->SP);
 	cpu->P = pop8(cpu);
 	cpu->PC = pop16(cpu);
 	poll_interrupts(cpu);
@@ -1171,7 +1183,10 @@ OP_RTI(cpu *cpu)
 static void
 OP_RTS(cpu *cpu)
 {
-	cpu->PC = pop16(cpu) + 1;
+	dummy_get8(cpu, STACK_OFFSET + cpu->SP);
+	cpu->PC = pop16(cpu);
+	dummy_get8(cpu, cpu->SP);
+	cpu->PC++;
 }
 
 static void
