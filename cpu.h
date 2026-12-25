@@ -15,6 +15,7 @@ typedef struct {
 	uint8_t open_bus;
 	uint8_t brk_active;
 	uint8_t nmi_pending;
+	uint8_t irq_pending;
 	uint8_t execute_pending;
 
 	uint16_t PC;      /* program counter */

@@ -73,6 +73,7 @@ static void handle_irq(cpu *);
 static void handle_nmi(cpu *);
 static int handle_pending_instructions(cpu *);
 static int handle_stall(cpu *);
+static void latch_irq(cpu *);
 static int poll_interrupts(cpu *);
 static void start_next_instruction(cpu *);
 static void update_brk_vector(cpu *);
@@ -696,8 +697,14 @@ finish_instruction(cpu *cpu)
 {
 	uint8_t nmi = cpu->nmi;
 
+	latch_irq(cpu);
+
 	optable[cpu->opcode].mode(cpu);
 	optable[cpu->opcode].func(cpu);
+
+	if (optable[cpu->opcode].func == OP_RTI) {
+		latch_irq(cpu);
+	}
 
 	cpu->nmi_pending |= nmi;
 	cpu->execute_pending = 0;
@@ -758,12 +765,19 @@ poll_interrupts(cpu *cpu)
 		return 1;
 	}
 
-	if (bus_is_irq_pending(cpu->bus) && !get_i(cpu)) {
+	if (cpu->irq_pending) {
+		cpu->irq_pending = 0;
 		handle_irq(cpu);
 		return 1;
 	}
 
 	return 0;
+}
+
+static void
+latch_irq(cpu *cpu)
+{
+	cpu->irq_pending = bus_is_irq_pending(cpu->bus) && !get_i(cpu);
 }
 
 static void
@@ -1177,7 +1191,6 @@ OP_RTI(cpu *cpu)
 	dummy_get8(cpu, STACK_OFFSET + cpu->SP);
 	cpu->P = pop8(cpu);
 	cpu->PC = pop16(cpu);
-	poll_interrupts(cpu);
 }
 
 static void
