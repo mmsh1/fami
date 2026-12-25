@@ -21,40 +21,33 @@ typedef struct {
 	uint8_t ram[RAM_SIZE];
 } nes;
 
+static void die(const char *, ...);
+static void nes_cleanup(nes *);
+static void nes_draw(nes *);
+static void nes_init(nes *, int);
+static int nes_loadrom(nes *, const char *);
+static void nes_runloop(nes *);
+static int nes_should_exit(void);
+static void nes_tick(nes *);
+
+static void
+die(const char *errstr, ...)
+{
+	va_list ap;
+
+	va_start(ap, errstr);
+	vfprintf(stderr, errstr, ap);
+	va_end(ap);
+
+	exit(EXIT_FAILURE);
+}
+
 static void
 nes_cleanup(nes *n)
 {
 	cartridge_free(&n->rom);
 	audio_destroy();
 	gfx_destroy();
-}
-
-static int
-nes_loadrom(nes *n, const char *path)
-{
-	n->rom = cartridge_create(path);
-	if (n->rom.invalid) {
-		fprintf(stderr, "ERROR: INVALID CARTRIDGE!\n");
-		return 1;
-	}
-	return 0;
-}
-
-static void
-nes_tick(nes *n)
-{
-	bus_apu_tick(&n->bus);
-	bus_cpu_tick(&n->bus);
-
-	bus_ppu_tick(&n->bus);
-	bus_ppu_tick(&n->bus);
-	bus_ppu_tick(&n->bus);
-}
-
-static int
-nes_should_exit(void)
-{
-	return gfx_should_exit();
 }
 
 static void
@@ -68,16 +61,6 @@ nes_draw(nes *n)
 
 		audio_write(n->apu.audio_buffer, n->apu.audio_buffer_length);
 		n->apu.audio_buffer_length = 0;
-	}
-}
-
-static void
-nes_runloop(nes *n)
-{
-	while (!nes_should_exit()) {
-		gfx_poll_controller(&n->controller.buttons);
-		nes_tick(n);
-		nes_draw(n);
 	}
 }
 
@@ -96,16 +79,42 @@ nes_init(nes *n, int scale)
 	}
 }
 
-static void
-die(const char *errstr, ...)
+static int
+nes_loadrom(nes *n, const char *path)
 {
-	va_list ap;
+	n->rom = cartridge_create(path);
+	if (n->rom.invalid) {
+		fprintf(stderr, "ERROR: INVALID CARTRIDGE!\n");
+		return 1;
+	}
+	return 0;
+}
 
-	va_start(ap, errstr);
-	vfprintf(stderr, errstr, ap);
-	va_end(ap);
+static void
+nes_runloop(nes *n)
+{
+	while (!nes_should_exit()) {
+		gfx_poll_controller(&n->controller.buttons);
+		nes_tick(n);
+		nes_draw(n);
+	}
+}
 
-	exit(EXIT_FAILURE);
+static int
+nes_should_exit(void)
+{
+	return gfx_should_exit();
+}
+
+static void
+nes_tick(nes *n)
+{
+	bus_apu_tick(&n->bus);
+	bus_cpu_tick(&n->bus);
+
+	bus_ppu_tick(&n->bus);
+	bus_ppu_tick(&n->bus);
+	bus_ppu_tick(&n->bus);
 }
 
 int
@@ -131,6 +140,7 @@ main(int argc, char **argv)
 		die("USAGE: ./fami [-s scale] romfile\n");
 	}
 
+	printf("INFO: LOADING ROM: %s\n", argv[optind]);
 	if (nes_loadrom(&n, argv[optind]) != 0) {
 		die("ERROR: NES_LOADROM FAILED TO LOAD %s\n", argv[optind]);
 	}

@@ -1,6 +1,6 @@
 #include "bus.h"
 
-static uint16_t ppu_addr(uint16_t addr) { return 0x2000 + addr % 8; }
+static inline uint16_t ppu_addr(uint16_t addr) { return 0x2000 + addr % 8; }
 
 void
 bus_init(bus *b, apu *apu, cpu *cpu, ppu *ppu, uint8_t *ram, controller *controller, cartridge *rom)

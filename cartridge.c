@@ -28,6 +28,14 @@ enum {
 	MAPPER_PXROM = 9
 };
 
+
+static int apply_header(cartridge *, struct ines_header *);
+static int init_mapper(cartridge *);
+static uint8_t* load_block(uint64_t);
+static uint8_t* load_block_from_file(FILE *, uint64_t);
+static int load_payload(FILE *, cartridge *, const struct ines_header *);
+static void print_rom_info(cartridge *);
+
 static inline int has_trainer(uint8_t flags6) { return flags6 & TRAINER_MASK; }
 static inline int skip_trainer(FILE *rom)     { return fseek(rom, TRAINER_SIZE, SEEK_CUR); }
 
@@ -146,6 +154,12 @@ load_payload(FILE *rom, cartridge *c, const struct ines_header *h)
 	return 0;
 }
 
+static void
+print_rom_info(cartridge *c)
+{
+	printf("INFO: MAPPER: %d\n", c->mapper_id);
+}
+
 static int
 read_ines_header(FILE *rom, struct ines_header *header)
 {
@@ -188,7 +202,7 @@ cartridge_create(const char *path)
 	}
 
 	c.invalid = 0;
-	fprintf(stderr, "MAPPER: %d\n", c.mapper_id);
+	print_rom_info(&c);
 	goto done;
 
 fail:
