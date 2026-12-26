@@ -69,14 +69,13 @@ static uint16_t read16(cpu *);
 
 static int executes_on_fetch_cycle(cpu *);
 static void finish_instruction(cpu *);
-static void handle_irq(cpu *);
-static void handle_nmi(cpu *);
+static void handle_interrupt(cpu *);
 static int handle_pending_instructions(cpu *);
 static int handle_stall(cpu *);
 static void latch_irq(cpu *);
 static int poll_interrupts(cpu *);
 static void start_next_instruction(cpu *);
-static void update_brk_vector(cpu *);
+static void update_interrupt_vector(cpu *);
 
 static void ADDR_ABS(cpu *); /* absolute */
 static void ADDR_ACC(cpu *); /* accumulator */
@@ -697,13 +696,11 @@ finish_instruction(cpu *cpu)
 {
 	uint8_t nmi = cpu->nmi;
 
-	latch_irq(cpu);
-
 	optable[cpu->opcode].mode(cpu);
 	optable[cpu->opcode].func(cpu);
 
 	if (optable[cpu->opcode].func == OP_RTI) {
-		latch_irq(cpu);
+		cpu->irq_pending = cpu->irq_line && !get_i(cpu);
 	}
 
 	cpu->nmi_pending |= nmi;
@@ -712,23 +709,17 @@ finish_instruction(cpu *cpu)
 }
 
 static void
-handle_irq(cpu *cpu)
+handle_interrupt(cpu *cpu)
 {
-	push16(cpu, cpu->PC);
-	push8(cpu, cpu->P | MASK_UNUSED);
-	set_i(cpu);
-	cpu->stall += 7;
-	cpu->PC = get16_addr(cpu, VECTOR_IRQ);
-}
+	cpu->nmi_pending = 0;
+	cpu->irq_pending = 0;
 
-static void
-handle_nmi(cpu *cpu)
-{
 	push16(cpu, cpu->PC);
 	push8(cpu, cpu->P | MASK_UNUSED);
 	set_i(cpu);
+
 	cpu->stall += 7;
-	cpu->PC = get16_addr(cpu, VECTOR_NMI);
+	cpu->interrupt_active = 1;
 }
 
 static int
@@ -737,9 +728,13 @@ handle_pending_instructions(cpu *cpu)
 	if (!cpu->execute_pending) {
 		return 0;
 	}
+
 	if (cpu->stall == 0) {
 		finish_instruction(cpu);
+	} else {
+		latch_irq(cpu);
 	}
+
 	return 1;
 }
 
@@ -758,26 +753,18 @@ handle_stall(cpu *cpu)
 static int
 poll_interrupts(cpu *cpu)
 {
-	if (cpu->nmi_pending) {
-		handle_nmi(cpu);
-		cpu->nmi_pending = 0;
-		cpu->nmi = 0;
-		return 1;
+	if (!cpu->nmi_pending && !cpu->irq_pending) {
+		return 0;
 	}
-
-	if (cpu->irq_pending) {
-		cpu->irq_pending = 0;
-		handle_irq(cpu);
-		return 1;
-	}
-
-	return 0;
+	handle_interrupt(cpu);
+	return 1;
 }
 
 static void
 latch_irq(cpu *cpu)
 {
-	cpu->irq_pending = bus_is_irq_pending(cpu->bus) && !get_i(cpu);
+	cpu->irq_line = bus_is_irq_pending(cpu->bus);
+	cpu->irq_pending = cpu->irq_line && !get_i(cpu);
 }
 
 static void
@@ -787,6 +774,7 @@ start_next_instruction(cpu *cpu)
 	disassemble(cpu);
 #endif
 	cpu->opcode = read8(cpu);
+	latch_irq(cpu);
 
 	if (executes_on_fetch_cycle(cpu)) {
 		cpu->stall += optable[cpu->opcode].cycles;
@@ -800,9 +788,9 @@ start_next_instruction(cpu *cpu)
 }
 
 static void
-update_brk_vector(cpu *cpu)
+update_interrupt_vector(cpu *cpu)
 {
-	if (!cpu->brk_active || cpu->stall != 3) {
+	if (!cpu->interrupt_active || cpu->stall != 3) {
 		return;
 	}
 
@@ -950,7 +938,7 @@ OP_BRK(cpu *cpu)
 	push16(cpu, cpu->PC);
 	push8(cpu, cpu->P | MASK_BREAK | MASK_UNUSED);
 	set_i(cpu);
-	cpu->brk_active = 1;
+	cpu->interrupt_active = 1;
 }
 
 static void OP_CLC(cpu *cpu) { unset_c(cpu); }
@@ -1511,14 +1499,14 @@ cpu_tick(cpu *cpu)
 	if (handle_pending_instructions(cpu)) {
 		return;
 	}
-	update_brk_vector(cpu);
+	update_interrupt_vector(cpu);
 
 	if (handle_stall(cpu)) {
 		return;
 	}
 
-	if (cpu->brk_active) {
-		cpu->brk_active = 0;
+	if (cpu->interrupt_active) {
+		cpu->interrupt_active = 0;
 	} else if (poll_interrupts(cpu)) {
 		return;
 	}
