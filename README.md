@@ -28,10 +28,36 @@ You can also set the window scale manually:
 ./fami -s 3 path/to/rom.nes
 ```
 
+## Screenshots
+<p align="center">
+  <img src="screenshots/BattleCity.png" alt="Battle City" width="400">
+</p>
+
+### Battletoads Double Dragon
+<p align="center">
+  <img src="screenshots/BattletoadsDoubleDragon.png" alt="Battletoads Double Dragon" width="400">
+</p>
+
+### Chip 'n Dale
+<p align="center">
+  <img src="screenshots/ChipNDale.png" alt="Chip 'n Dale" width="400">
+</p>
+
+### Duck Tales
+<p align="center">
+  <img src="screenshots/DuckTales.png" alt="Duck Tales" width="400">
+</p>
+
+### Darkwing Duck
+<p align="center">
+  <img src="screenshots/DarkwingDuck.png" alt="Darkwing Duck" width="400">
+</p>
+
 ## TODO
 
 - [ ] Implement mapper5 (MMC5) to run [BX3D](https://www.bxfoundry.com/bx3d/) when it gets released.
 - [ ] Some accuracy tests still fail.
+- [ ] Still have some glitches in mapper 4 games.
 
 ## Sources
 
