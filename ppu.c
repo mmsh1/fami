@@ -137,7 +137,7 @@ static void vblank_start(ppu *);
 static void vram_addr_increment(ppu *);
 static uint16_t vram_addr_read(ppu *);
 static uint8_t vram_data_read(ppu *, uint16_t);
-static void vram_data_write(ppu *, uint16_t, uint8_t);
+static void vram_data_write(ppu *, uint8_t);
 static void vram_reg_write(ppu *, uint8_t);
 
 static inline int in_range(int num, int lo, int hi)     { return (num >= lo) && (num < hi); }
@@ -936,9 +936,9 @@ vram_data_read(ppu *ppu, uint16_t addr)
 }
 
 static void
-vram_data_write(ppu *ppu, uint16_t addr, uint8_t val)
+vram_data_write(ppu *ppu, uint8_t val)
 {
-	addr %= PPU_ADDR_SPACE_SIZE;
+	uint16_t addr = vram_addr_read(ppu) % PPU_ADDR_SPACE_SIZE;
 
 	if (addr < 0x2000) {
 		bus_cartridge_write(ppu->bus, addr, val);
@@ -1093,7 +1093,7 @@ ppu_write(ppu *ppu, uint16_t addr, uint8_t val)
 		vram_reg_write(ppu, val);
 		break;
 	case PPUDATA:
-		vram_data_write(ppu, vram_addr_read(ppu), val); /* TODO: move vram_addr_read into vram_data_write */
+		vram_data_write(ppu, val);
 		break;
 	case OAMDMA:
 		oam_dma_write(ppu, val);
