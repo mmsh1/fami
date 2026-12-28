@@ -53,6 +53,11 @@ You can also set the window scale manually:
   <img src="screenshots/DarkwingDuck.png" alt="Darkwing Duck" width="400">
 </p>
 
+### Accuracy Coin
+<p align="center">
+  <img src="screenshots/AccuracyCoin.png" alt="Accuracy Coin" width="400">
+</p>
+
 ## TODO
 
 - [ ] Implement mapper5 (MMC5) to run [BX3D](https://www.bxfoundry.com/bx3d/) when it gets released.
