@@ -13,7 +13,8 @@ static struct display {
 	int scale;
 } display;
 
-static inline Rectangle pack_src(int width, int height)
+static inline Rectangle
+pack_src(int width, int height)
 {
 	return (Rectangle){
 		.x = 0,
@@ -23,7 +24,8 @@ static inline Rectangle pack_src(int width, int height)
 	};
 }
 
-static inline Rectangle pack_dest(int scale)
+static inline Rectangle
+pack_dest(int scale)
 {
 	return (Rectangle){
 		.x = 0,
