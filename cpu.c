@@ -763,7 +763,7 @@ poll_interrupts(cpu *cpu)
 static void
 latch_irq(cpu *cpu)
 {
-	cpu->irq_line = bus_is_irq_pending(cpu->bus);
+	cpu->irq_line = (uint8_t)bus_is_irq_pending(cpu->bus);
 	cpu->irq_pending = cpu->irq_line && !get_i(cpu);
 }
 
@@ -1266,7 +1266,9 @@ OP_ALR(cpu *cpu)
 static void
 OP_ANE(cpu *cpu)
 {
-	(void)cpu; /* TODO: OPCODE */
+	uint8_t val = get8(cpu);
+	cpu->A = ((cpu->A | 0xEE) & cpu->X) & val;
+	upd_zn(cpu, cpu->A);
 }
 
 static void
@@ -1347,7 +1349,11 @@ OP_LAX(cpu *cpu)
 static void
 OP_LXA(cpu *cpu)
 {
-	(void)cpu; /* TODO: OPCODE */
+	uint8_t val = get8(cpu);
+	uint8_t result = (cpu->A | 0xEE) & val;
+	cpu->A = result;
+	cpu->X = result;
+	upd_zn(cpu, result);
 }
 
 static void
@@ -1405,19 +1411,50 @@ OP_SBX(cpu *cpu)
 static void
 OP_SHA(cpu *cpu)
 {
-	(void)cpu; /* TODO: OPCODE */
+	/* TODO: DRY */
+	uint16_t base = cpu->addr - cpu->Y;
+	uint16_t target = cpu->addr;
+	uint8_t magic = (uint8_t)((base >> 8) + 1);
+	uint8_t value = cpu->A & cpu->X;
+	uint8_t stored = value & magic;
+
+	if (is_page_crossed(cpu)) {
+		target = (stored << 8) | (target & 0x00FF);
+	}
+
+	write8_addr(cpu, target, stored);
 }
 
 static void
 OP_SHX(cpu *cpu)
 {
-	(void)cpu; /* TODO: OPCODE */
+	/* TODO: DRY */
+	uint16_t base = cpu->addr - cpu->Y;
+	uint16_t target = cpu->addr;
+	uint8_t magic = (uint8_t)((base >> 8) + 1);
+	uint8_t stored = cpu->X & magic;
+
+	if (is_page_crossed(cpu)) {
+		target = (stored << 8) | (target & 0x00FF);
+	}
+
+	write8_addr(cpu, target, stored);
 }
 
 static void
 OP_SHY(cpu *cpu)
 {
-	(void)cpu; /* TODO: OPCODE */
+	/* TODO: DRY */
+	uint16_t base = cpu->addr - cpu->X;
+	uint16_t target = cpu->addr;
+	uint8_t magic = (uint8_t)((base >> 8) + 1);
+	uint8_t stored = cpu->Y & magic;
+
+	if (is_page_crossed(cpu)) {
+		target = (stored << 8) | (target & 0x00FF);
+	}
+
+	write8_addr(cpu, target, stored);
 }
 
 static void
@@ -1451,7 +1488,20 @@ OP_SRE(cpu *cpu)
 static void
 OP_TAS(cpu *cpu)
 {
-	(void)cpu; /* TODO: OPCODE */
+	/* TODO: DRY */
+	uint16_t base = cpu->addr - cpu->Y;
+	uint16_t target = cpu->addr;
+	uint8_t magic = (uint8_t)((base >> 8) + 1);
+	uint8_t value = cpu->A & cpu->X;
+	uint8_t stored = value & magic;
+
+	cpu->SP = value;
+
+	if (is_page_crossed(cpu)) {
+		target = (stored << 8) | (target & 0x00FF);
+	}
+
+	write8_addr(cpu, target, stored);
 }
 
 static void
