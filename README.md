@@ -74,7 +74,7 @@ You can also set the window scale manually:
 | Test | Passed | Failed |
 |---|:---:|---|
 | blargg_nes_cpu_test5/official.nes | ✅ | |
-| blargg_nes_cpu_test5/cpu.nes | | 02-immediate: AB ATX #n<br>06-abs_xy: 9C SYA abs, X<br>9E SXA abs, Y |
+| blargg_nes_cpu_test5/cpu.nes | | 02-immediate: AB ATX #n |
 | blargg_ppu_tests_2005.09.15b/palette_ram.nes | ✅ |  |
 | blargg_ppu_tests_2005.09.15b/power_up_palette.nes |  | #2 |
 | blargg_ppu_tests_2005.09.15b/sprite_ram.nes | ✅ |  |
@@ -101,7 +101,7 @@ You can also set the window scale manually:
 | instr_test-v3/rom_singles/03-zero_page.nes | ✅ | |
 | instr_test-v3/rom_singles/04-zp_xy.nes | ✅ | |
 | instr_test-v3/rom_singles/05-absolute.nes | ✅ | |
-| instr_test-v3/rom_singles/06-abs_xy.nes | | 9C SYA abs,X<br>9E SXA abs,Y |
+| instr_test-v3/rom_singles/06-abs_xy.nes |✅ | |
 | instr_test-v3/rom_singles/07-ind_x.nes | ✅ | |
 | instr_test-v3/rom_singles/08-ind_y.nes | ✅ | |
 | instr_test-v3/rom_singles/09-branches.nes | ✅ | |
@@ -117,7 +117,7 @@ You can also set the window scale manually:
 | instr_test-v5/rom_singles/04-zero_page.nes | ✅ | |
 | instr_test-v5/rom_singles/05-zp_xy.nes | ✅ | |
 | instr_test-v5/rom_singles/06-absolute.nes | ✅ | |
-| instr_test-v5/rom_singles/07-abs_xy.nes | | 9C SYA abs,X<br>9E SXA abs,Y |
+| instr_test-v5/rom_singles/07-abs_xy.nes | ✅ | |
 | instr_test-v5/rom_singles/08-ind_x.nes | ✅ | |
 | instr_test-v5/rom_singles/09-ind_y.nes | ✅ | |
 | instr_test-v5/rom_singles/10-branches.nes | ✅ | |
