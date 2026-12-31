@@ -67,14 +67,18 @@ static uint16_t get16_addr(cpu *, uint16_t);
 static uint16_t pop16(cpu *);
 static uint16_t read16(cpu *);
 
+static void compare_operand_with_reg(cpu *, uint8_t);
+static void compare_values(cpu *, uint8_t, uint8_t);
 static int executes_on_fetch_cycle(cpu *);
 static void finish_instruction(cpu *);
 static void handle_interrupt(cpu *);
 static int handle_pending_instructions(cpu *);
 static int handle_stall(cpu *);
 static void latch_irq(cpu *);
+static void load_operand_into(cpu *, uint8_t *);
 static int poll_interrupts(cpu *);
 static void start_next_instruction(cpu *);
+static void store_unstable_value(cpu *, uint8_t, uint8_t);
 static void update_interrupt_vector(cpu *);
 
 static void ADDR_ABS(cpu *); /* absolute */
@@ -682,6 +686,22 @@ read16(cpu *cpu)
 	return (hi << 8) | lo;
 }
 
+static void
+compare_operand_with_reg(cpu *cpu, uint8_t reg)
+{
+	uint8_t val = get8(cpu);
+	page_cross_penalty(cpu);
+	compare_values(cpu, reg, val);
+}
+
+static void
+compare_values(cpu *cpu, uint8_t reg, uint8_t val)
+{
+	upd_c(cpu, reg >= val);
+	upd_z(cpu, reg == val);
+	upd_n(cpu, (reg - val) & MASK_NEGATIVE);
+}
+
 static int
 executes_on_fetch_cycle(cpu *cpu)
 {
@@ -750,6 +770,21 @@ handle_stall(cpu *cpu)
 	return 1;
 }
 
+static void
+latch_irq(cpu *cpu)
+{
+	cpu->irq_line = (uint8_t)bus_is_irq_pending(cpu->bus);
+	cpu->irq_pending = cpu->irq_line && !get_i(cpu);
+}
+
+static void
+load_operand_into(cpu *cpu, uint8_t *reg)
+{
+	*reg = get8(cpu);
+	page_cross_penalty(cpu);
+	upd_zn(cpu, *reg);
+}
+
 static int
 poll_interrupts(cpu *cpu)
 {
@@ -758,13 +793,6 @@ poll_interrupts(cpu *cpu)
 	}
 	handle_interrupt(cpu);
 	return 1;
-}
-
-static void
-latch_irq(cpu *cpu)
-{
-	cpu->irq_line = (uint8_t)bus_is_irq_pending(cpu->bus);
-	cpu->irq_pending = cpu->irq_line && !get_i(cpu);
 }
 
 static void
@@ -785,6 +813,21 @@ start_next_instruction(cpu *cpu)
 
 	cpu->execute_pending = 1;
 	cpu->stall += optable[cpu->opcode].cycles - 1;
+}
+
+static void
+store_unstable_value(cpu *cpu, uint8_t value, uint8_t index)
+{
+	uint16_t base = cpu->addr - index;
+	uint16_t target = cpu->addr;
+	uint8_t magic = (uint8_t)((base >> 8) + 1);
+	uint8_t stored = value & magic;
+
+	if (is_page_crossed(cpu)) {
+		target = (stored << 8) | (target & 0x00FF);
+	}
+
+	write8_addr(cpu, target, stored);
 }
 
 static void
@@ -946,35 +989,9 @@ static void OP_CLD(cpu *cpu) { unset_d(cpu); }
 static void OP_CLI(cpu *cpu) { unset_i(cpu); }
 static void OP_CLV(cpu *cpu) { unset_v(cpu); }
 
-static void
-OP_CMP(cpu *cpu)
-{
-	uint8_t val = get8(cpu);
-	page_cross_penalty(cpu);
-	upd_c(cpu, cpu->A >= val);
-	upd_z(cpu, cpu->A == val);
-	upd_n(cpu, (cpu->A - val) & MASK_NEGATIVE);
-}
-
-static void
-OP_CPX(cpu *cpu)
-{
-	uint8_t val = get8(cpu);
-	page_cross_penalty(cpu);
-	upd_c(cpu, cpu->X >= val);
-	upd_z(cpu, cpu->X == val);
-	upd_n(cpu, (cpu->X - val) & MASK_NEGATIVE);
-}
-
-static void
-OP_CPY(cpu *cpu)
-{
-	uint8_t val = get8(cpu);
-	page_cross_penalty(cpu);
-	upd_c(cpu, cpu->Y >= val);
-	upd_z(cpu, cpu->Y == val);
-	upd_n(cpu, (cpu->Y - val) & MASK_NEGATIVE);
-}
+static void OP_CMP(cpu *cpu) { compare_operand_with_reg(cpu, cpu->A); }
+static void OP_CPX(cpu *cpu) { compare_operand_with_reg(cpu, cpu->X); }
+static void OP_CPY(cpu *cpu) { compare_operand_with_reg(cpu, cpu->Y); }
 
 static void
 OP_DEC(cpu *cpu)
@@ -986,19 +1003,8 @@ OP_DEC(cpu *cpu)
 	upd_n(cpu, (val - 1) & MASK_NEGATIVE);
 }
 
-static void
-OP_DEX(cpu *cpu)
-{
-	cpu->X--;
-	upd_zn(cpu, cpu->X);
-}
-
-static void
-OP_DEY(cpu *cpu)
-{
-	cpu->Y--;
-	upd_zn(cpu, cpu->Y);
-}
+static void OP_DEX(cpu *cpu) { cpu->X--; upd_zn(cpu, cpu->X); }
+static void OP_DEY(cpu *cpu) { cpu->Y--; upd_zn(cpu, cpu->Y); }
 
 static void
 OP_EOR(cpu *cpu)
@@ -1018,59 +1024,22 @@ OP_INC(cpu *cpu)
 	upd_zn(cpu, val);
 }
 
-static void
-OP_INX(cpu *cpu)
-{
-	cpu->X++;
-	upd_zn(cpu, cpu->X);
-}
-
-static void
-OP_INY(cpu *cpu)
-{
-	cpu->Y++;
-	upd_zn(cpu, cpu->Y);
-}
-
-static void
-OP_JMP(cpu *cpu)
-{
-	cpu->PC = cpu->addr;
-}
+static void OP_INX(cpu *cpu) { cpu->X++; upd_zn(cpu, cpu->X); }
+static void OP_INY(cpu *cpu) { cpu->Y++; upd_zn(cpu, cpu->Y); }
+static void OP_JMP(cpu *cpu) { cpu->PC = cpu->addr; }
 
 static void
 OP_JSR(cpu *cpu)
 {
 	uint8_t addr_hi;
-
 	push16(cpu, cpu->PC);
 	addr_hi = read8(cpu);
 	cpu->PC = cpu->addr | ((uint16_t)addr_hi << 8);
 }
 
-static void
-OP_LDA(cpu *cpu)
-{
-	cpu->A = get8(cpu);
-	page_cross_penalty(cpu);
-	upd_zn(cpu, cpu->A);
-}
-
-static void
-OP_LDX(cpu *cpu)
-{
-	cpu->X = get8(cpu);
-	page_cross_penalty(cpu);
-	upd_zn(cpu, cpu->X);
-}
-
-static void
-OP_LDY(cpu *cpu)
-{
-	cpu->Y = get8(cpu);
-	page_cross_penalty(cpu);
-	upd_zn(cpu, cpu->Y);
-}
+static void OP_LDA(cpu *cpu) { load_operand_into(cpu, &cpu->A); }
+static void OP_LDX(cpu *cpu) { load_operand_into(cpu, &cpu->X); }
+static void OP_LDY(cpu *cpu) { load_operand_into(cpu, &cpu->Y); }
 
 static void
 OP_LSR(cpu *cpu)
@@ -1212,46 +1181,12 @@ static void OP_STA(cpu *cpu) { write8(cpu, cpu->A); }
 static void OP_STX(cpu *cpu) { write8(cpu, cpu->X); }
 static void OP_STY(cpu *cpu) { write8(cpu, cpu->Y); }
 
-static void
-OP_TAX(cpu *cpu)
-{
-	cpu->X = cpu->A;
-	upd_zn(cpu, cpu->X);
-}
-
-static void
-OP_TAY(cpu *cpu)
-{
-	cpu->Y = cpu->A;
-	upd_zn(cpu, cpu->Y);
-}
-
-static void
-OP_TSX(cpu *cpu)
-{
-	cpu->X = cpu->SP;
-	upd_zn(cpu, cpu->X);
-}
-
-static void
-OP_TXA(cpu *cpu)
-{
-	cpu->A = cpu->X;
-	upd_zn(cpu, cpu->A);
-}
-
-static void
-OP_TXS(cpu *cpu)
-{
-	cpu->SP = cpu->X;
-}
-
-static void
-OP_TYA(cpu *cpu)
-{
-	cpu->A = cpu->Y;
-	upd_zn(cpu, cpu->A);
-}
+static void OP_TAX(cpu *cpu) { cpu->X = cpu->A; upd_zn(cpu, cpu->X); }
+static void OP_TAY(cpu *cpu) { cpu->Y = cpu->A; upd_zn(cpu, cpu->Y); }
+static void OP_TSX(cpu *cpu) { cpu->X = cpu->SP; upd_zn(cpu, cpu->X); }
+static void OP_TXA(cpu *cpu) { cpu->A = cpu->X; upd_zn(cpu, cpu->A); }
+static void OP_TXS(cpu *cpu) { cpu->SP = cpu->X; }
+static void OP_TYA(cpu *cpu) { cpu->A = cpu->Y; upd_zn(cpu, cpu->A); }
 
 static void
 OP_ALR(cpu *cpu)
@@ -1390,11 +1325,7 @@ OP_RRA(cpu *cpu)
 	upd_zn(cpu, cpu->A);
 }
 
-static void
-OP_SAX(cpu *cpu)
-{
-	write8(cpu, cpu->A & cpu->X);
-}
+static void OP_SAX(cpu *cpu) { write8(cpu, cpu->A & cpu->X); }
 
 static void
 OP_SBX(cpu *cpu)
@@ -1408,54 +1339,9 @@ OP_SBX(cpu *cpu)
 	upd_zn(cpu, cpu->X);
 }
 
-static void
-OP_SHA(cpu *cpu)
-{
-	/* TODO: DRY */
-	uint16_t base = cpu->addr - cpu->Y;
-	uint16_t target = cpu->addr;
-	uint8_t magic = (uint8_t)((base >> 8) + 1);
-	uint8_t value = cpu->A & cpu->X;
-	uint8_t stored = value & magic;
-
-	if (is_page_crossed(cpu)) {
-		target = (stored << 8) | (target & 0x00FF);
-	}
-
-	write8_addr(cpu, target, stored);
-}
-
-static void
-OP_SHX(cpu *cpu)
-{
-	/* TODO: DRY */
-	uint16_t base = cpu->addr - cpu->Y;
-	uint16_t target = cpu->addr;
-	uint8_t magic = (uint8_t)((base >> 8) + 1);
-	uint8_t stored = cpu->X & magic;
-
-	if (is_page_crossed(cpu)) {
-		target = (stored << 8) | (target & 0x00FF);
-	}
-
-	write8_addr(cpu, target, stored);
-}
-
-static void
-OP_SHY(cpu *cpu)
-{
-	/* TODO: DRY */
-	uint16_t base = cpu->addr - cpu->X;
-	uint16_t target = cpu->addr;
-	uint8_t magic = (uint8_t)((base >> 8) + 1);
-	uint8_t stored = cpu->Y & magic;
-
-	if (is_page_crossed(cpu)) {
-		target = (stored << 8) | (target & 0x00FF);
-	}
-
-	write8_addr(cpu, target, stored);
-}
+static void OP_SHA(cpu *cpu) { store_unstable_value(cpu, cpu->A & cpu->X, cpu->Y); }
+static void OP_SHX(cpu *cpu) { store_unstable_value(cpu, cpu->X, cpu->Y); }
+static void OP_SHY(cpu *cpu) { store_unstable_value(cpu, cpu->Y, cpu->X); }
 
 static void
 OP_SLO(cpu *cpu)
@@ -1488,27 +1374,13 @@ OP_SRE(cpu *cpu)
 static void
 OP_TAS(cpu *cpu)
 {
-	/* TODO: DRY */
-	uint16_t base = cpu->addr - cpu->Y;
-	uint16_t target = cpu->addr;
-	uint8_t magic = (uint8_t)((base >> 8) + 1);
-	uint8_t value = cpu->A & cpu->X;
-	uint8_t stored = value & magic;
-
-	cpu->SP = value;
-
-	if (is_page_crossed(cpu)) {
-		target = (stored << 8) | (target & 0x00FF);
-	}
-
-	write8_addr(cpu, target, stored);
+	cpu->SP = cpu->A & cpu->X;
+	store_unstable_value(cpu, cpu->SP, cpu->Y);
 }
 
 static void
-OP_ILL(cpu *cpu)
-{
-	fprintf(stderr, "illegal opcode: %d\n", cpu->opcode); /* TODO: remove */
-	return;
+OP_ILL(cpu *cpu) {
+	fprintf(stderr, "illegal opcode: %02X\n", cpu->opcode);
 }
 
 uint64_t
@@ -1524,21 +1396,11 @@ cpu_reset(cpu *cpu, bus *bus)
 	cpu->PC = get16_addr(cpu, VECTOR_RESET);
 	cpu->SP = 0xFD; /* 0x00 - 0x3. See https://www.youtube.com/watch?v=fWqBmmPQP40&t=2536s */
 	cpu->P = 0x24;
-
 	cpu->stall = 7; /* because of interrupt? TODO: check */
 }
 
-void
-cpu_add_stall_cycles(cpu *cpu, uint64_t cycles)
-{
-	cpu->stall += cycles;
-}
-
-void
-cpu_set_stall_cycles(cpu *cpu, uint64_t cycles)
-{
-	cpu->stall = cycles;
-}
+void cpu_add_stall_cycles(cpu *cpu, uint64_t cycles) { cpu->stall += cycles; }
+void cpu_set_stall_cycles(cpu *cpu, uint64_t cycles) { cpu->stall = cycles; }
 
 void
 cpu_tick(cpu *cpu)
