@@ -60,7 +60,7 @@ nes_draw(nes *n)
 		gfx_draw_frame(n->ppu.frame_buffer);
 
 		audio_write(n->apu.audio_buffer, n->apu.audio_buffer_length);
-		n->apu.audio_buffer_length = 0;
+		bus_apu_set_buffer_length(&n->bus, 0);
 	}
 }
 

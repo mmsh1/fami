@@ -619,6 +619,12 @@ apu_reset(apu *apu, struct bus *bus)
 }
 
 void
+apu_set_buffer_length(apu *apu, uint64_t val)
+{
+	apu->audio_buffer_length = val;
+}
+
+void
 apu_tick(apu *apu)
 {
 	apu->pulse[0].length.reload_inhibit = 0;

@@ -13,8 +13,9 @@ bus_init(bus *b, apu *apu, cpu *cpu, ppu *ppu, uint8_t *ram, controller *control
 	b->rom = rom;
 }
 
-void bus_apu_reset(bus *b) { apu_reset(b->apu, b); }
-void bus_apu_tick(bus *b)  { apu_tick(b->apu); }
+void bus_apu_reset(bus *b)                           { apu_reset(b->apu, b); }
+void bus_apu_set_buffer_length(bus *b, uint64_t val) { apu_set_buffer_length(b->apu, val); }
+void bus_apu_tick(bus *b)                            { apu_tick(b->apu); }
 
 mirroring_type bus_cartridge_get_mirroring(bus *b)           { return cartridge_get_mirroring(b->rom); }
 void bus_cartridge_notify_a12(bus *b, uint16_t addr)         { cartridge_notify_a12(b->rom, addr); }

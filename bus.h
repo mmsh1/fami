@@ -20,6 +20,7 @@ typedef struct bus {
 void bus_init(bus *, apu *, cpu *, ppu *, uint8_t *, controller *, cartridge *);
 
 void bus_apu_reset(bus *);
+void bus_apu_set_buffer_length(bus *, uint64_t);
 void bus_apu_tick(bus *);
 
 mirroring_type bus_cartridge_get_mirroring(bus *);

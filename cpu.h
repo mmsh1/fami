@@ -22,8 +22,8 @@ typedef struct {
 	uint16_t PC;      /* program counter */
 	uint16_t addr;    /* loaded address */
 
-	uint64_t total;
-	uint64_t stall;
+	uint64_t total_cycles;
+	uint64_t stall_cycles;
 	struct bus *bus;
 } cpu;
 

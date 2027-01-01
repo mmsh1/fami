@@ -124,6 +124,7 @@ typedef struct {
 
 uint8_t apu_is_irq_pending(apu *);
 void apu_reset(apu *, struct bus *);
+void apu_set_buffer_length(apu *, uint64_t);
 void apu_tick(apu *);
 uint8_t apu_read(apu *, uint16_t);
 void apu_write(apu *, uint16_t, uint8_t);

@@ -565,7 +565,7 @@ static void
 page_cross_penalty(cpu *cpu)
 {
 	if (is_page_crossed(cpu)) {
-		cpu->stall++;
+		cpu->stall_cycles++;
 	}
 }
 
@@ -579,11 +579,11 @@ branch(cpu *cpu, int cond)
 	}
 
 	dummy_get8(cpu, prev_pc);
-	cpu->stall++;
+	cpu->stall_cycles++;
 
 	if (is_page_boundary_crossed(prev_pc, cpu->addr)) {
 		dummy_get8(cpu, (prev_pc & 0xFF00) | (cpu->addr & 0x00FF));
-		cpu->stall++;
+		cpu->stall_cycles++;
 	}
 
 	cpu->PC = cpu->addr;
@@ -725,7 +725,7 @@ finish_instruction(cpu *cpu)
 
 	cpu->nmi_pending |= nmi;
 	cpu->execute_pending = 0;
-	cpu->stall++;
+	cpu->stall_cycles++;
 }
 
 static void
@@ -738,7 +738,7 @@ handle_interrupt(cpu *cpu)
 	push8(cpu, cpu->P | MASK_UNUSED);
 	set_i(cpu);
 
-	cpu->stall += 7;
+	cpu->stall_cycles += 7;
 	cpu->interrupt_active = 1;
 }
 
@@ -749,7 +749,7 @@ handle_pending_instructions(cpu *cpu)
 		return 0;
 	}
 
-	if (cpu->stall == 0) {
+	if (cpu->stall_cycles == 0) {
 		finish_instruction(cpu);
 	} else {
 		latch_irq(cpu);
@@ -761,10 +761,10 @@ handle_pending_instructions(cpu *cpu)
 static int
 handle_stall(cpu *cpu)
 {
-	if (cpu->stall == 0) {
+	if (cpu->stall_cycles == 0) {
 		return 0;
 	}
-	if (cpu->stall == 1) {
+	if (cpu->stall_cycles == 1) {
 		cpu->nmi_pending |= cpu->nmi;
 	}
 	return 1;
@@ -805,14 +805,14 @@ start_next_instruction(cpu *cpu)
 	latch_irq(cpu);
 
 	if (executes_on_fetch_cycle(cpu)) {
-		cpu->stall += optable[cpu->opcode].cycles;
+		cpu->stall_cycles += optable[cpu->opcode].cycles;
 		optable[cpu->opcode].mode(cpu);
 		optable[cpu->opcode].func(cpu);
 		return;
 	}
 
 	cpu->execute_pending = 1;
-	cpu->stall += optable[cpu->opcode].cycles - 1;
+	cpu->stall_cycles += optable[cpu->opcode].cycles - 1;
 }
 
 static void
@@ -833,7 +833,7 @@ store_unstable_value(cpu *cpu, uint8_t value, uint8_t index)
 static void
 update_interrupt_vector(cpu *cpu)
 {
-	if (!cpu->interrupt_active || cpu->stall != 3) {
+	if (!cpu->interrupt_active || cpu->stall_cycles != 3) {
 		return;
 	}
 
@@ -1386,7 +1386,7 @@ OP_ILL(cpu *cpu) {
 uint64_t
 cpu_get_total_cycles(cpu *cpu)
 {
-	return cpu->total;
+	return cpu->total_cycles;
 }
 
 void
@@ -1396,17 +1396,17 @@ cpu_reset(cpu *cpu, bus *bus)
 	cpu->PC = get16_addr(cpu, VECTOR_RESET);
 	cpu->SP = 0xFD; /* 0x00 - 0x3. See https://www.youtube.com/watch?v=fWqBmmPQP40&t=2536s */
 	cpu->P = 0x24;
-	cpu->stall = 7; /* because of interrupt? TODO: check */
+	cpu->stall_cycles = 7; /* because of interrupt? TODO: check */
 }
 
-void cpu_add_stall_cycles(cpu *cpu, uint64_t cycles) { cpu->stall += cycles; }
-void cpu_set_stall_cycles(cpu *cpu, uint64_t cycles) { cpu->stall = cycles; }
+void cpu_add_stall_cycles(cpu *cpu, uint64_t cycles) { cpu->stall_cycles += cycles; }
+void cpu_set_stall_cycles(cpu *cpu, uint64_t cycles) { cpu->stall_cycles = cycles; }
 
 void
 cpu_tick(cpu *cpu)
 {
-	cpu->total++;
-	cpu->stall--;
+	cpu->total_cycles++;
+	cpu->stall_cycles--;
 
 	if (handle_pending_instructions(cpu)) {
 		return;
